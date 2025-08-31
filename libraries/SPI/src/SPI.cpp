@@ -18,6 +18,7 @@ SPIClass SPI;
   */
 SPIClass::SPIClass() : _CSPinConfig(NO_CONFIG)
 {
+  memset((void *)&_spi, 0, sizeof(_spi));
   _spi.pin_miso = digitalPinToPinName(MISO);
   _spi.pin_mosi = digitalPinToPinName(MOSI);
   _spi.pin_sclk = digitalPinToPinName(SCK);
@@ -45,6 +46,7 @@ SPIClass::SPIClass() : _CSPinConfig(NO_CONFIG)
   */
 SPIClass::SPIClass(uint8_t mosi, uint8_t miso, uint8_t sclk, uint8_t ssel) : _CSPinConfig(NO_CONFIG)
 {
+  memset((void *)&_spi, 0, sizeof(_spi));
   _spi.pin_miso = digitalPinToPinName(miso);
   _spi.pin_mosi = digitalPinToPinName(mosi);
   _spi.pin_sclk = digitalPinToPinName(sclk);

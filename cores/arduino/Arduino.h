@@ -1,7 +1,7 @@
 /*
   Arduino.h - Main include file for the Arduino SDK
   Copyright (c) 2005-2013 Arduino Team.  All right reserved.
-  Copyright (c) 2019-2023 MCCI Corporation. All rights reserved.
+  Copyright (c) 2019-2025 MCCI Corporation. All rights reserved.
 
   This library is free software; you can redistribute it and/or
   modify it under the terms of the GNU Lesser General Public
@@ -135,6 +135,7 @@
 #ifdef __cplusplus
 extern "C"{
 #endif // __cplusplus
+
 extern void setup( void ) ;
 extern void loop( void ) ;
 
@@ -142,7 +143,9 @@ void yield(void);
 #ifdef __cplusplus
 } // extern "C"
 #endif // __cplusplus
-
+// Weak empty variant initialization function.
+// May be redefined by variant files.
+extern void initVariant() __attribute__((weak));
 // Include pins variant
 #include "pins_arduino.h"
 

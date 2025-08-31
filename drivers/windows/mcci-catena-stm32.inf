@@ -28,44 +28,16 @@ DriverVer=02/07/2023,10.0.22621.1194
 %MFG%=MCCICatena, NT, NTx86, NTia64, NTamd64
 
 [MCCICatena.NT]
-%mcci_catena_4551.name%=MCCICatenaInstall, USB\VID_040E&PID_0041
-%mcci_catena_4610.name%=MCCICatenaInstall, USB\VID_040E&PID_00A1
-%mcci_catena_4611.name%=MCCICatenaInstall, USB\VID_040E&PID_0081
-%mcci_catena_4612.name%=MCCICatenaInstall, USB\VID_040E&PID_0091
-%mcci_catena_4617.name%=MCCICatenaInstall, USB\VID_040E&PID_00C1
-%mcci_catena_4618.name%=MCCICatenaInstall, USB\VID_040E&PID_00D1
-%mcci_catena_4630.name%=MCCICatenaInstall, USB\VID_040E&PID_00B1
-%mcci_catena_4917.name%=MCCICatenaInstall, USB\VID_040E&PID_00F1
+%mcci_catena_5230.name%=MCCICatenaInstall, USB\VID_040E&PID_xxxx
 
 [MCCICatena.NTx86] 
-%mcci_catena_4551.name%=MCCICatenaInstall, USB\VID_040E&PID_0041
-%mcci_catena_4610.name%=MCCICatenaInstall, USB\VID_040E&PID_00A1
-%mcci_catena_4611.name%=MCCICatenaInstall, USB\VID_040E&PID_0081
-%mcci_catena_4612.name%=MCCICatenaInstall, USB\VID_040E&PID_0091
-%mcci_catena_4617.name%=MCCICatenaInstall, USB\VID_040E&PID_00C1
-%mcci_catena_4618.name%=MCCICatenaInstall, USB\VID_040E&PID_00D1
-%mcci_catena_4630.name%=MCCICatenaInstall, USB\VID_040E&PID_00B1
-%mcci_catena_4917.name%=MCCICatenaInstall, USB\VID_040E&PID_00F1
+%mcci_catena_5230.name%=MCCICatenaInstall, USB\VID_040E&PID_xxxx
 
-[MCCICatena.NTia64] 
-%mcci_catena_4551.name%=MCCICatenaInstall, USB\VID_040E&PID_0041
-%mcci_catena_4610.name%=MCCICatenaInstall, USB\VID_040E&PID_00A1
-%mcci_catena_4611.name%=MCCICatenaInstall, USB\VID_040E&PID_0081
-%mcci_catena_4612.name%=MCCICatenaInstall, USB\VID_040E&PID_0091
-%mcci_catena_4617.name%=MCCICatenaInstall, USB\VID_040E&PID_00C1
-%mcci_catena_4618.name%=MCCICatenaInstall, USB\VID_040E&PID_00D1
-%mcci_catena_4630.name%=MCCICatenaInstall, USB\VID_040E&PID_00B1
-%mcci_catena_4917.name%=MCCICatenaInstall, USB\VID_040E&PID_00F1
+[MCCICatena.NTia64]
+%mcci_catena_5230.name%=MCCICatenaInstall, USB\VID_040E&PID_xxxx
 
 [MCCICatena.NTamd64] 
-%mcci_catena_4551.name%=MCCICatenaInstall, USB\VID_040E&PID_0041
-%mcci_catena_4610.name%=MCCICatenaInstall, USB\VID_040E&PID_00A1
-%mcci_catena_4611.name%=MCCICatenaInstall, USB\VID_040E&PID_0081
-%mcci_catena_4612.name%=MCCICatenaInstall, USB\VID_040E&PID_0091
-%mcci_catena_4617.name%=MCCICatenaInstall, USB\VID_040E&PID_00C1
-%mcci_catena_4618.name%=MCCICatenaInstall, USB\VID_040E&PID_00D1
-%mcci_catena_4630.name%=MCCICatenaInstall, USB\VID_040E&PID_00B1
-%mcci_catena_4917.name%=MCCICatenaInstall, USB\VID_040E&PID_00F1
+%mcci_catena_5230.name%=MCCICatenaInstall, USB\VID_040E&PID_xxxx
 
 [DestinationDirs]
 FakeModemCopyFileSection = 12  ;%windir%\system32\drivers
@@ -171,12 +143,5 @@ LoadOrderGroup = Base
 
 [Strings]
 MFG = "MCCI Corporation"
-mcci_catena_4551.name="MCCI Catena 4551"
-mcci_catena_4610.name="MCCI Catena 4610"
-mcci_catena_4611.name="MCCI Catena 4611"
-mcci_catena_4612.name="MCCI Catena 4612"
-mcci_catena_4617.name="MCCI Catena 4617"
-mcci_catena_4618.name="MCCI Catena 4618"
-mcci_catena_4630.name="MCCI Catena 4630"
-mcci_catena_4917.name="MCCI Catena 4917"
+mcci_catena_5230.name="MCCI Catena 5230"
 ServiceName = "MCCI Catena STM32 USB Serial Driver"

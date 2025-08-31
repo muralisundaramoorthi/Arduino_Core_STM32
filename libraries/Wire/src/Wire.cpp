@@ -27,34 +27,37 @@ extern "C" {
 
 #include "Wire.h"
 
-// Initialize Class Variables //////////////////////////////////////////////////
-uint8_t *TwoWire::rxBuffer = nullptr;
-uint8_t TwoWire::rxBufferAllocated = 0;
-uint8_t TwoWire::rxBufferIndex = 0;
-uint8_t TwoWire::rxBufferLength = 0;
-
-uint8_t TwoWire::txAddress = 0;
-uint8_t *TwoWire::txBuffer = nullptr;
-uint8_t TwoWire::txBufferAllocated = 0;
-uint8_t TwoWire::txBufferIndex = 0;
-uint8_t TwoWire::txBufferLength = 0;
-
-uint8_t TwoWire::transmitting = 0;
-void (*TwoWire::user_onRequest)(void);
-void (*TwoWire::user_onReceive)(int);
-
 // Constructors ////////////////////////////////////////////////////////////////
 
-TwoWire::TwoWire()
-{
-  _i2c.sda = digitalPinToPinName(SDA);
-  _i2c.scl = digitalPinToPinName(SCL);
-}
 
-TwoWire::TwoWire(uint8_t sda, uint8_t scl)
-{
+TwoWire::TwoWire(I2C_TypeDef *instance, uint8_t sda, uint8_t scl) {
+  memset((void *)&_i2c, 0, sizeof(_i2c));
+  _i2cInstance = instance;    // store I2C1 or I2C2
   _i2c.sda = digitalPinToPinName(sda);
   _i2c.scl = digitalPinToPinName(scl);
+  _i2c.i2c = _i2cInstance;    // pass correct hardware instance
+  rxBuffer = nullptr;
+  txBuffer = nullptr;
+  rxBufferAllocated = 0;
+  txBufferAllocated = 0;
+  rxBufferIndex = rxBufferLength = 0;
+  txDataSize = transmitting = 0;
+  user_onRequest = nullptr;
+  user_onReceive = nullptr;
+}
+
+TwoWire::TwoWire() : TwoWire(I2C1, SDA, SCL) {}
+
+TwoWire::TwoWire(uint8_t sda, uint8_t scl) : TwoWire(I2C1, sda, scl) {}
+
+// destructor ////////////////////////////////////////////////////////////////
+/**
+  * @brief  TwoWire destructor
+  * @retval None
+  */
+TwoWire::~TwoWire()
+{
+  end();
 }
 
 // Public Methods //////////////////////////////////////////////////////////////
@@ -70,8 +73,7 @@ void TwoWire::begin(uint8_t address)
   rxBufferLength = 0;
   resetRxBuffer();
 
-  txBufferIndex = 0;
-  txBufferLength = 0;
+  txDataSize = 0;
   resetTxBuffer();
 
   transmitting = 0;
@@ -82,6 +84,11 @@ void TwoWire::begin(uint8_t address)
     master = true;
   else
     master = false;
+  
+  if (master == true) {
+    recoverBus();
+  }
+  _i2c.i2c = _i2cInstance;
 
   i2c_custom_init(&_i2c,I2C_100KHz,I2C_ADDRESSINGMODE_7BIT,ownAddress,master);
 
@@ -101,11 +108,15 @@ void TwoWire::begin(int address)
 
 void TwoWire::end(void)
 {
-  free(txBuffer);
-  txBuffer = nullptr;
+  if (txBuffer != nullptr) {
+    free(txBuffer);
+    txBuffer = nullptr;
+    }
   txBufferAllocated = 0;
-  free(rxBuffer);
-  rxBuffer = nullptr;
+  if (rxBuffer != nullptr) {
+    free(rxBuffer);
+    rxBuffer = nullptr;
+    }
   rxBufferAllocated = 0;
   i2c_deinit(&_i2c);
 }
@@ -113,6 +124,10 @@ void TwoWire::end(void)
 void TwoWire::setClock(uint32_t frequency)
 {
   i2c_setTiming(&_i2c, frequency);
+  if (master == false) {
+    i2c_attachSlaveTxEvent(&_i2c, onRequestService);
+    i2c_attachSlaveRxEvent(&_i2c, onReceiveService);
+    }
 }
 
 uint8_t TwoWire::requestFrom(uint8_t address, uint8_t quantity, uint32_t iaddress, uint8_t isize, uint8_t sendStop)
@@ -186,8 +201,7 @@ void TwoWire::beginTransmission(uint8_t address)
   // set address of targeted slave
   txAddress = address << 1;
   // reset tx buffer iterator vars
-  txBufferIndex = 0;
-  txBufferLength = 0;
+  txDataSize = 0;
 }
 
 void TwoWire::beginTransmission(int address)
@@ -215,7 +229,7 @@ uint8_t TwoWire::endTransmission(uint8_t sendStop)
 
   if (master == true) {
     // transmit buffer (blocking)
-    switch(i2c_master_write(&_i2c, txAddress, txBuffer, txBufferLength))
+    switch(i2c_master_write(&_i2c, txAddress, txBuffer, txDataSize))
     {
     case I2C_OK :
       ret = 0;
@@ -232,8 +246,7 @@ uint8_t TwoWire::endTransmission(uint8_t sendStop)
     resetTxBuffer();
 
     // reset tx buffer iterator vars
-    txBufferIndex = 0;
-    txBufferLength = 0;
+    txDataSize = 0;
 
     // indicate that we are done transmitting
     transmitting = 0;
@@ -257,17 +270,16 @@ size_t TwoWire::write(uint8_t data)
 {
   if(transmitting){
   // in master transmitter mode
-    allocateTxBuffer(txBufferLength + 1);
+    allocateTxBuffer(txDataSize + 1);
     // error if no memory block available to allocate the buffer
     if(txBuffer == nullptr){
       setWriteError();
       return 0;
     }
     // put byte in tx buffer
-    txBuffer[txBufferIndex] = data;
-    ++txBufferIndex;
+    txBuffer[txDataSize] = data;
     // update amount in buffer
-    txBufferLength = txBufferIndex;
+    ++txDataSize;
   }else{
   // in slave send mode
     // reply to master
@@ -289,17 +301,18 @@ size_t TwoWire::write(const uint8_t *data, size_t quantity)
 {
   if(transmitting){
   // in master transmitter mode
-    allocateTxBuffer(txBufferLength + quantity);
+    allocateTxBuffer(txDataSize + quantity);
     // error if no memory block available to allocate the buffer
     if(txBuffer == nullptr){
       setWriteError();
       return 0;
     }
     // put bytes in tx buffer
-	memcpy(&(txBuffer[txBufferIndex]), data, quantity);
-    txBufferIndex= txBufferIndex + quantity;
+	memcpy(&(txBuffer[txDataSize]), data, quantity);
+
     // update amount in buffer
-    txBufferLength = txBufferIndex;
+    txDataSize += quantity;
+
     return quantity;
   }else{
   // in slave send mode
@@ -361,8 +374,7 @@ void TwoWire::flush(void)
   rxBufferIndex = 0;
   rxBufferLength = 0;
   resetRxBuffer();
-  txBufferIndex = 0;
-  txBufferLength = 0;
+  txDataSize = 0;
   resetTxBuffer();
 }
 
@@ -407,20 +419,19 @@ void TwoWire::onRequestService(void)
 
   // reset tx buffer iterator vars
   // !!! this will kill any pending pre-master sendTo() activity
-  txBufferIndex = 0;
-  txBufferLength = 0;
+  txDataSize = 0;
   // alert user program
   user_onRequest();
 }
 
 // sets function called on slave write
-void TwoWire::onReceive( void (*function)(int) )
+void TwoWire::onReceive( void (*function)(int))
 {
   user_onReceive = function;
 }
 
 // sets function called on slave read
-void TwoWire::onRequest( void (*function)(void) )
+void TwoWire::onRequest( void (*function)(void ))
 {
   user_onRequest = function;
 }
@@ -440,14 +451,35 @@ void TwoWire::allocateRxBuffer(size_t length)
   }
 }
 
-inline void TwoWire::allocateTxBuffer(size_t length)
+inline size_t TwoWire::allocateTxBuffer(size_t length)
 {
-  if(txBufferAllocated < length) {
-    // By default we allocate BUFFER_LENGTH bytes. It is the min size of the buffer.
-    if(length < BUFFER_LENGTH) { length = BUFFER_LENGTH; }
-    txBuffer = (uint8_t *)realloc(txBuffer, length * sizeof(uint8_t));
-    txBufferAllocated = (txBuffer != nullptr) ? length: 0;
+  // Reject overly large requests
+  if (length > WIRE_MAX_TX_BUFF_LENGTH) {
+    return 0;
   }
+
+  if (txBufferAllocated < length) {
+    // Ensure we allocate at least BUFFER_LENGTH bytes
+    if (length < BUFFER_LENGTH) {
+      length = BUFFER_LENGTH;
+    }
+
+    uint8_t *newBuffer = (uint8_t *)malloc(length);
+    if (newBuffer) {
+      if (txBuffer) {
+        memcpy(newBuffer, txBuffer, txBufferAllocated);
+        free(txBuffer);
+      }
+      txBuffer = newBuffer;
+      txBufferAllocated = length;
+    } else {
+      txBufferAllocated = 0;
+      _Error_Handler("No enough memory! (%i)\n", length);
+      return 0;
+    }
+  }
+
+  return txBufferAllocated;
 }
 
 /**
@@ -463,6 +495,24 @@ inline void TwoWire::resetTxBuffer(void)
   if (txBuffer != nullptr) memset(txBuffer, 0, txBufferAllocated);
 }
 
+void TwoWire::recoverBus(void)
+{
+  pinMode(pinNametoDigitalPin(_i2c.sda), INPUT);
+
+  if (digitalReadFast(_i2c.sda) == LOW) {
+    pinMode(pinNametoDigitalPin(_i2c.scl), OUTPUT);
+
+    for (int i = 0; i < 20; i++) {
+      digitalWriteFast(_i2c.scl, LOW);
+      delayMicroseconds(10);
+      digitalWriteFast(_i2c.scl, HIGH);
+      delayMicroseconds(10);
+    }
+    pinMode(pinNametoDigitalPin(_i2c.scl), INPUT);
+  }
+}
+
 // Preinstantiate Objects //////////////////////////////////////////////////////
 
-TwoWire Wire = TwoWire(); //D14-D15
+TwoWire Wire = TwoWire(I2C1, SDA, SCL); //D14-D15
+TwoWire Wire1 = TwoWire(I2C2,PMIC_SDA, PMIC_SCL);

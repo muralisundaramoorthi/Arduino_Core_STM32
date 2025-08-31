@@ -24,7 +24,7 @@ extern "C"{
 #include "usb_interface.h"
 #endif //USBCON
 
-void init( void ) ;
+void init(void) ;
 #ifdef __cplusplus
 }
 #endif // __cplusplus

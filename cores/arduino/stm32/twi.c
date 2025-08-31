@@ -396,27 +396,51 @@ i2c_status_e i2c_master_write(i2c_t *obj, uint8_t dev_address,
   i2c_status_e ret = I2C_ERROR;
   uint32_t tickstart = HAL_GetTick();
   uint32_t delta = 0;
+  uint32_t err = 0;
+  HAL_StatusTypeDef status = HAL_OK;
 
   do{
-    if(HAL_I2C_Master_Transmit_IT(&(obj->handle), dev_address, data, size) == HAL_OK){
-      ret = I2C_OK;
-      // wait for transfer completion
-      while((HAL_I2C_GetState(&(obj->handle)) != HAL_I2C_STATE_READY)
-             && (ret == I2C_OK)){
-        delta = (HAL_GetTick() - tickstart);
-        if(delta > I2C_TIMEOUT_TICK) {
-          ret = I2C_TIMEOUT;
-        } else if(HAL_I2C_GetError(&(obj->handle)) != HAL_I2C_ERROR_NONE) {
-          ret = I2C_ERROR;
+    status = HAL_I2C_Master_Transmit_IT(&(obj->handle), dev_address, data, size);
+    // If bus is busy, wait and retry
+    if (status == HAL_BUSY) {
+      delta = (HAL_GetTick() - tickstart);
+      if (delta > I2C_TIMEOUT_TICK) {
+        ret = I2C_BUSY;
+        break;
+        }
+      }
+    else {
+      ret = (status == HAL_OK) ? I2C_OK : I2C_ERROR;
+      }
+    } while (status == HAL_BUSY);
+
+  if (ret == I2C_OK) {
+    tickstart = HAL_GetTick();
+    // wait for transfer completion
+    while ((HAL_I2C_GetState(&(obj->handle)) != HAL_I2C_STATE_READY) && (delta < I2C_TIMEOUT_TICK)) {
+      delta = (HAL_GetTick() - tickstart);
+      if (HAL_I2C_GetError(&(obj->handle)) != HAL_I2C_ERROR_NONE) {
+        break;
+        }
+      }
+
+    err = HAL_I2C_GetError(&(obj->handle));
+    if ((delta >= I2C_TIMEOUT_TICK)
+        || ((err & HAL_I2C_ERROR_TIMEOUT) == HAL_I2C_ERROR_TIMEOUT)) {
+      ret = I2C_TIMEOUT;
+      }
+    else {
+      if ((err & HAL_I2C_ERROR_AF) == HAL_I2C_ERROR_AF) {
+        ret = I2C_NACK_DATA;
+        }
+      else if (err != HAL_I2C_ERROR_NONE) {
+        ret = I2C_ERROR;
         }
       }
     }
-    /* When Acknowledge failure occurs (Slave don't acknowledge it's address)
-       Master restarts communication */
-  }while(HAL_I2C_GetError(&(obj->handle)) == HAL_I2C_ERROR_AF && delta < I2C_TIMEOUT_TICK);
-
   return ret;
 }
+
 
 /**
   * @brief  Write bytes to master
@@ -456,27 +480,50 @@ i2c_status_e i2c_master_read(i2c_t *obj, uint8_t dev_address, uint8_t *data, uin
   i2c_status_e ret = I2C_ERROR;
   uint32_t tickstart = HAL_GetTick();
   uint32_t delta = 0;
+  uint32_t err = 0;
+  HAL_StatusTypeDef status = HAL_OK;
 
   do{
-    if(HAL_I2C_Master_Receive_IT(&(obj->handle), dev_address, data, size) == HAL_OK) {
-      ret = I2C_OK;
-      // wait for transfer completion
-      while((HAL_I2C_GetState(&(obj->handle)) != HAL_I2C_STATE_READY)
-             && (ret == I2C_OK)){
-        delta = (HAL_GetTick() - tickstart);
-        if( delta > I2C_TIMEOUT_TICK) {
-          ret = I2C_TIMEOUT;
-        } else if(HAL_I2C_GetError(&(obj->handle)) != HAL_I2C_ERROR_NONE) {
-          ret = I2C_ERROR;
+    status = HAL_I2C_Master_Receive_IT(&(obj->handle), dev_address, data, size);
+    // If bus is busy, wait and retry
+    if (status == HAL_BUSY) {
+      delta = (HAL_GetTick() - tickstart);
+      if (delta > I2C_TIMEOUT_TICK) {
+        ret = I2C_BUSY;
+        break;
         }
       }
-    }
-    /* When Acknowledge failure occurs (Slave don't acknowledge it's address)
-       Master restarts communication */
-  }while(HAL_I2C_GetError(&(obj->handle)) == HAL_I2C_ERROR_AF && delta < I2C_TIMEOUT_TICK);
+    else {
+      ret = (status == HAL_OK) ? I2C_OK : I2C_ERROR;
+      }
+    } while (status == HAL_BUSY);
 
-  return ret;
-}
+    if (ret == I2C_OK) {
+      tickstart = HAL_GetTick();
+      // wait for transfer completion
+      while ((HAL_I2C_GetState(&(obj->handle)) != HAL_I2C_STATE_READY) && (delta < I2C_TIMEOUT_TICK)) {
+        delta = (HAL_GetTick() - tickstart);
+        if (HAL_I2C_GetError(&(obj->handle)) != HAL_I2C_ERROR_NONE) {
+          break;
+          }
+        }
+
+      err = HAL_I2C_GetError(&(obj->handle));
+      if ((delta >= I2C_TIMEOUT_TICK)
+          || ((err & HAL_I2C_ERROR_TIMEOUT) == HAL_I2C_ERROR_TIMEOUT)) {
+        ret = I2C_TIMEOUT;
+        }
+      else {
+        if ((err & HAL_I2C_ERROR_AF) == HAL_I2C_ERROR_AF) {
+          ret = I2C_NACK_DATA;
+          }
+        else if (err != HAL_I2C_ERROR_NONE) {
+          ret = I2C_ERROR;
+          }
+        }
+      }
+    return ret;
+  }
 
 /**
   * @brief  Checks if target device is ready for communication
