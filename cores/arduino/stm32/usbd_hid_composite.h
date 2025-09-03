@@ -1,26 +1,18 @@
 /**
   ******************************************************************************
-  * @file    usbd_hid.h
+  * @file    usbd_hid_composite.h
   * @author  MCD Application Team
-  * @version V2.4.2
-  * @date    11-December-2015
   * @brief   Header file for the usbd_hid_core.c file.
   ******************************************************************************
   * @attention
   *
-  * <h2><center>&copy; COPYRIGHT 2015 STMicroelectronics</center></h2>
+  * <h2><center>&copy; Copyright (c) 2015 STMicroelectronics.
+  * All rights reserved.</center></h2>
   *
-  * Licensed under MCD-ST Liberty SW License Agreement V2, (the "License");
-  * You may not use this file except in compliance with the License.
-  * You may obtain a copy of the License at:
-  *
-  *        http://www.st.com/software_license_agreement_liberty_v2
-  *
-  * Unless required by applicable law or agreed to in writing, software
-  * distributed under the License is distributed on an "AS IS" BASIS,
-  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-  * See the License for the specific language governing permissions and
-  * limitations under the License.
+  * This software component is licensed by ST under Ultimate Liberty license
+  * SLA0044, the "License"; You may not use this file except in compliance with
+  * the License. You may obtain a copy of the License at:
+  *                      www.st.com/SLA0044
   *
   ******************************************************************************
   */
@@ -33,11 +25,12 @@
 #ifdef USBD_USE_HID_COMPOSITE
 
 #ifdef __cplusplus
- extern "C" {
+extern "C" {
 #endif
 
 /* Includes ------------------------------------------------------------------*/
-#include  "usbd_ioreq.h"
+#include "usbd_ioreq.h"
+#include "usbd_ep_conf.h"
 
 /** @addtogroup STM32_USB_DEVICE_LIBRARY
   * @{
@@ -51,36 +44,33 @@
 /** @defgroup USBD_HID_Exported_Defines
   * @{
   */
-#define USB_COMPOSITE_HID_CONFIG_DESC_SIZ       59
+#define HID_MOUSE_INTERFACE           0x00U
+#define HID_KEYBOARD_INTERFACE        0x01U
 
-#define HID_MOUSE_INTERFACE           0x00
-#define HID_KEYBOARD_INTERFACE        0x01
-
-#define HID_MOUSE_EPIN_ADDR           0x81
-#define HID_MOUSE_EPIN_SIZE           0x04
-
-#define HID_KEYBOARD_EPIN_ADDR        0x82
-#define HID_KEYBOARD_EPIN_SIZE        0x08
-
-#define USB_HID_DESC_SIZ              9
-#define HID_MOUSE_REPORT_DESC_SIZE    74
-#define HID_KEYBOARD_REPORT_DESC_SIZE 45
+#define USB_COMPOSITE_HID_CONFIG_DESC_SIZ       59U
+#define USB_HID_DESC_SIZ              9U
+#define HID_MOUSE_REPORT_DESC_SIZE    74U
+#define HID_KEYBOARD_REPORT_DESC_SIZE 45U
 
 #define HID_DESCRIPTOR_TYPE           0x21
 #define HID_REPORT_DESC               0x22
 
-#define HID_HS_BINTERVAL               0x07
-#define HID_FS_BINTERVAL               0x0A
-#define HID_POLLING_INTERVAL           0x0A
+#ifndef HID_HS_BINTERVAL
+#define HID_HS_BINTERVAL              0x07U
+#endif /* HID_HS_BINTERVAL */
 
-#define HID_REQ_SET_PROTOCOL          0x0B
-#define HID_REQ_GET_PROTOCOL          0x03
+#ifndef HID_FS_BINTERVAL
+#define HID_FS_BINTERVAL            0x0AU
+#endif /* HID_FS_BINTERVAL */
 
-#define HID_REQ_SET_IDLE              0x0A
-#define HID_REQ_GET_IDLE              0x02
+#define HID_REQ_SET_PROTOCOL          0x0BU
+#define HID_REQ_GET_PROTOCOL          0x03U
 
-#define HID_REQ_SET_REPORT            0x09
-#define HID_REQ_GET_REPORT            0x01
+#define HID_REQ_SET_IDLE              0x0AU
+#define HID_REQ_GET_IDLE              0x02U
+
+#define HID_REQ_SET_REPORT            0x09U
+#define HID_REQ_GET_REPORT            0x01U
 /**
   * @}
   */
@@ -89,23 +79,35 @@
 /** @defgroup USBD_CORE_Exported_TypesDefinitions
   * @{
   */
-typedef enum
-{
+typedef enum {
   HID_IDLE = 0,
   HID_BUSY,
-}
-HID_StateTypeDef;
+} HID_StateTypeDef;
 
 
-typedef struct
-{
+typedef struct {
   uint32_t             Protocol;
   uint32_t             IdleState;
   uint32_t             AltSetting;
   HID_StateTypeDef     Mousestate;
   HID_StateTypeDef     Keyboardstate;
-}
-USBD_HID_HandleTypeDef;
+} USBD_HID_HandleTypeDef;
+
+/*
+ * HID Class specification version 1.1
+ * 6.2.1 HID Descriptor
+ */
+
+typedef struct {
+  uint8_t           bLength;
+  uint8_t           bDescriptorType;
+  uint16_t          bcdHID;
+  uint8_t           bCountryCode;
+  uint8_t           bNumDescriptors;
+  uint8_t           bHIDDescriptorType;
+  uint16_t          wItemLength;
+} __PACKED USBD_HIDDescTypeDef;
+
 /**
   * @}
   */
@@ -133,22 +135,33 @@ extern USBD_ClassTypeDef  USBD_COMPOSITE_HID;
 /** @defgroup USB_CORE_Exported_Functions
   * @{
   */
-uint8_t USBD_HID_MOUSE_SendReport (USBD_HandleTypeDef *pdev,
-                                   uint8_t *report,
-                                   uint16_t len);
-uint8_t USBD_HID_KEYBOARD_SendReport (USBD_HandleTypeDef *pdev,
-                                 uint8_t *report,
-                                 uint16_t len);
+#ifdef USE_USBD_COMPOSITE
+uint8_t USBD_HID_MOUSE_SendReport(USBD_HandleTypeDef *pdev,
+                                  uint8_t *report,
+                                  uint16_t len,
+                                  uint8_t ClassId);
+uint8_t USBD_HID_KEYBOARD_SendReport(USBD_HandleTypeDef *pdev,
+                                     uint8_t *report,
+                                     uint16_t len,
+                                     uint8_t ClassId);
+#else
+uint8_t USBD_HID_MOUSE_SendReport(USBD_HandleTypeDef *pdev,
+                                  uint8_t *report,
+                                  uint16_t len);
+uint8_t USBD_HID_KEYBOARD_SendReport(USBD_HandleTypeDef *pdev,
+                                     uint8_t *report,
+                                     uint16_t len);
+#endif /* USE_USBD_COMPOSITE */
 
-uint32_t USBD_HID_GetPollingInterval (USBD_HandleTypeDef *pdev);
+uint32_t USBD_HID_GetPollingInterval(USBD_HandleTypeDef *pdev);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif // USBD_USE_HID_COMPOSITE
-#endif // USBCON
-#endif  /* __USB_HID_COMPOSITE_H */
+#endif /* USBD_USE_HID_COMPOSITE */
+#endif /* USBCON */
+#endif /* __USB_HID_COMPOSITE_H */
 /**
   * @}
   */

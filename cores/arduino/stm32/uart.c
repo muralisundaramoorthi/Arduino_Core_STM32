@@ -1,67 +1,34 @@
-/**
-  ******************************************************************************
-  * @file    uart.c
-  * @author  WI6LABS
-  * @version V1.0.0
-  * @date    01-August-2016
-  * @brief   provide the UART interface
-  *
-  ******************************************************************************
-  * @attention
-  *
-  * <h2><center>&copy; COPYRIGHT(c) 2016 STMicroelectronics</center></h2>
-  *
-  * Redistribution and use in source and binary forms, with or without modification,
-  * are permitted provided that the following conditions are met:
-  *   1. Redistributions of source code must retain the above copyright notice,
-  *      this list of conditions and the following disclaimer.
-  *   2. Redistributions in binary form must reproduce the above copyright notice,
-  *      this list of conditions and the following disclaimer in the documentation
-  *      and/or other materials provided with the distribution.
-  *   3. Neither the name of STMicroelectronics nor the names of its contributors
-  *      may be used to endorse or promote products derived from this software
-  *      without specific prior written permission.
-  *
-  * THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
-  * AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
-  * IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
-  * DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
-  * FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
-  * DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
-  * SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-  * CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
-  * OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
-  * OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-  *
-  ******************************************************************************
-  */
-/** @addtogroup CMSIS
-  * @{
-  */
-
-/** @addtogroup stm32f4xx_system
-  * @{
-  */
-
-/** @addtogroup STM32F4xx_System_Private_Includes
-  * @{
-  */
+/*
+ *******************************************************************************
+ * Copyright (c) 2016-2021, STMicroelectronics
+ * All rights reserved.
+ *
+ * This software component is licensed by ST under BSD 3-Clause license,
+ * the "License"; You may not use this file except in compliance with the
+ * License. You may obtain a copy of the License at:
+ *                        opensource.org/licenses/BSD-3-Clause
+ *
+ *******************************************************************************
+ */
+#include "core_debug.h"
+#include "lock_resource.h"
 #include "uart.h"
 #include "Arduino.h"
 #include "PinAF_STM32F1.h"
+#include "stm32yyxx_ll_rcc.h"
 
 #ifdef __cplusplus
- extern "C" {
+extern "C" {
 #endif
+#if defined(HAL_UART_MODULE_ENABLED) && !defined(HAL_UART_MODULE_ONLY)
 
-// if DEBUG_UART is not defined assume this is the one
-// linked to PIN_SERIAL_TX
+/* If DEBUG_UART is not defined assume this is the one linked to PIN_SERIAL_TX */
 #if !defined(DEBUG_UART)
 #if defined(PIN_SERIAL_TX)
 #define DEBUG_UART          pinmap_peripheral(digitalPinToPinName(PIN_SERIAL_TX), PinMap_UART_TX)
 #define DEBUG_PINNAME_TX    digitalPinToPinName(PIN_SERIAL_TX)
 #else
-// No debug UART defined
+/* No debug UART defined */
 #define DEBUG_UART          NP
 #define DEBUG_PINNAME_TX    NC
 #endif
@@ -70,229 +37,564 @@
 #define DEBUG_UART_BAUDRATE 9600
 #endif
 
-// @brief uart caracteristics
-#if defined(STM32F4xx)
-#define UART_NUM (10)
-#elif defined(STM32F0xx) || defined(STM32F7xx)
-#define UART_NUM (8)
-#elif defined(STM32F2xx)
-#define UART_NUM (6)
-#elif defined(STM32F1xx) || defined(STM32F3xx) ||\
-      defined(STM32L0xx) || defined(STM32L1xx) || defined(STM32L4xx)
-#define UART_NUM (5)
-#else
-#error "Unknown Family - unknown UART_NUM"
+/* @brief uart characteristics */
+typedef enum {
+#if defined(USART1_BASE)
+  UART1_INDEX,
 #endif
+#if defined(USART2_BASE)
+  UART2_INDEX,
+#endif
+#if defined(USART3_BASE)
+  UART3_INDEX,
+#endif
+#if defined(UART4_BASE) || defined(USART4_BASE)
+  UART4_INDEX,
+#endif
+#if defined(UART5_BASE) || defined(USART5_BASE)
+  UART5_INDEX,
+#endif
+#if defined(USART6_BASE)
+  UART6_INDEX,
+#endif
+#if defined(UART7_BASE) || defined(USART7_BASE)
+  UART7_INDEX,
+#endif
+#if defined(UART8_BASE) || defined(USART8_BASE)
+  UART8_INDEX,
+#endif
+#if defined(UART9_BASE)
+  UART9_INDEX,
+#endif
+#if defined(UART10_BASE) || defined(USART10_BASE)
+  UART10_INDEX,
+#endif
+#if defined(USART11_BASE)
+  UART11_INDEX,
+#endif
+#if defined(UART12_BASE)
+  UART12_INDEX,
+#endif
+#if defined(LPUART1_BASE)
+  LPUART1_INDEX,
+#endif
+#if defined(LPUART2_BASE)
+  LPUART2_INDEX,
+#endif
+#if defined(LPUART3_BASE)
+  LPUART3_INDEX,
+#endif
+  UART_NUM
+} uart_index_t;
 
 static UART_HandleTypeDef *uart_handlers[UART_NUM] = {NULL};
-static void (*rx_callback[UART_NUM])(serial_t*);
-static serial_t *rx_callback_obj[UART_NUM];
-static int (*tx_callback[UART_NUM])(serial_t*);
-static serial_t *tx_callback_obj[UART_NUM];
+static serial_t serial_debug = {
+  .uart = NP,
+  .pin_tx = NC,
+  .pin_rx = NC,
+  .pin_rts = NC,
+  .pin_cts = NC,
+  .index = UART_NUM
+};
 
-static serial_t serial_debug = { .uart=NP, .index=UART_NUM };
+/* Aim of the function is to get serial_s pointer using huart pointer */
+/* Highly inspired from magical linux kernel's "container_of" */
+serial_t *get_serial_obj(UART_HandleTypeDef *huart)
+{
+  struct serial_s *obj_s;
+  serial_t *obj;
+
+  obj_s = (struct serial_s *)((char *)huart - offsetof(struct serial_s, handle));
+  obj = (serial_t *)((char *)obj_s - offsetof(serial_t, uart));
+
+  return (obj);
+}
 
 /**
   * @brief  Function called to initialize the uart interface
   * @param  obj : pointer to serial_t structure
-  * @retval None
+  * @retval boolean status
   */
-void uart_init(serial_t *obj)
+bool uart_init(serial_t *obj, uint32_t baudrate, uint32_t databits, uint32_t parity, uint32_t stopbits, bool rx_invert, bool tx_invert, bool data_invert)
 {
-  if(obj == NULL) {
-    return;
+  if (obj == NULL) {
+    return false;
   }
 
   UART_HandleTypeDef *huart = &(obj->handle);
-  GPIO_InitTypeDef GPIO_InitStruct;
-  GPIO_TypeDef *port;
-  uint32_t function = (uint32_t)NC;
 
-  // Determine the UART to use (UART_1, UART_2, ...)
+  /* Determine the U(S)ART peripheral to use (USART1, USART2, ...) */
   USART_TypeDef *uart_tx = pinmap_peripheral(obj->pin_tx, PinMap_UART_TX);
   USART_TypeDef *uart_rx = pinmap_peripheral(obj->pin_rx, PinMap_UART_RX);
+  USART_TypeDef *uart_rts = pinmap_peripheral(obj->pin_rts, PinMap_UART_RTS);
+  USART_TypeDef *uart_cts = pinmap_peripheral(obj->pin_cts, PinMap_UART_CTS);
+  /* Check if pins are swapped */
+#if defined(UART_ADVFEATURE_SWAP_INIT)
+  USART_TypeDef *uart_tx_swap = pinmap_peripheral(obj->pin_tx, PinMap_UART_RX);
+  USART_TypeDef *uart_rx_swap = pinmap_peripheral(obj->pin_rx, PinMap_UART_TX);
+#else
+  /* Pin swap not supported */
+  USART_TypeDef *uart_tx_swap = NP;
+  USART_TypeDef *uart_rx_swap = NP;
+#endif
 
-  //Pins Rx/Tx must not be NP
-  if(uart_rx == NP || uart_tx == NP) {
-    printf("ERROR: at least one UART pin has no peripheral\n");
-    return;
+  /* Pin Tx must not be NP */
+  if ((uart_tx == NP) && (uart_tx_swap == NP)) {
+    if (obj != &serial_debug) {
+      core_debug("ERROR: [U(S)ART] Tx pin has no peripheral!\n");
+    }
+    return false;
+  }
+  /* Pin Rx must not be NP if not half-duplex */
+  if ((obj->pin_rx != NC) && (uart_rx == NP) && (uart_rx_swap == NP)) {
+    if (obj != &serial_debug) {
+      core_debug("ERROR: [U(S)ART] Rx pin has no peripheral!\n");
+    }
+    return false;
+  }
+  /* Pin RTS must not be NP if flow control is enabled */
+  if ((obj->pin_rts != NC) && (uart_rts == NP)) {
+    if (obj != &serial_debug) {
+      core_debug("ERROR: [U(S)ART] RTS pin has no peripheral!\n");
+    }
+    return false;
+  }
+  /* Pin CTS must not be NP if flow control is enabled */
+  if ((obj->pin_cts != NC) && (uart_cts == NP)) {
+    if (obj != &serial_debug) {
+      core_debug("ERROR: [U(S)ART] CTS pin has no peripheral!\n");
+    }
+    return false;
   }
 
-  // Get the peripheral name (UART_1, UART_2, ...) from the pin and assign it to the object
+  /*
+   * Get the peripheral name (USART1, USART2, ...) from the pin
+   * and assign it to the object
+   */
   obj->uart = pinmap_merge_peripheral(uart_tx, uart_rx);
-
-  if(obj->uart == NP) {
-    printf("ERROR: UART pins mismatch\n");
-    return;
+  if (obj->uart == NP) {
+    /* Regular pins not matched, check if they can be swapped */
+    obj->uart = pinmap_merge_peripheral(uart_tx_swap, uart_rx_swap);
   }
-  // Enable USART clock
+  /* We also merge RTS/CTS and assert all pins belong to the same instance */
+  obj->uart = pinmap_merge_peripheral(obj->uart, uart_rts);
+  obj->uart = pinmap_merge_peripheral(obj->uart, uart_cts);
+
+  if (obj->uart == NP) {
+    if (obj != &serial_debug) {
+      core_debug("ERROR: [U(S)ART] Rx/Tx/RTS/CTS pins peripherals mismatch!\n");
+    }
+    return false;
+  }
+
+  /* Enable USART clock */
 #if defined(USART1_BASE)
-  else if(obj->uart == USART1) {
+  else if (obj->uart == USART1) {
     __HAL_RCC_USART1_FORCE_RESET();
     __HAL_RCC_USART1_RELEASE_RESET();
     __HAL_RCC_USART1_CLK_ENABLE();
-    obj->index = 0;
+    obj->index = UART1_INDEX;
     obj->irq = USART1_IRQn;
   }
 #endif
 #if defined(USART2_BASE)
-  else if(obj->uart == USART2) {
+  else if (obj->uart == USART2) {
     __HAL_RCC_USART2_FORCE_RESET();
     __HAL_RCC_USART2_RELEASE_RESET();
     __HAL_RCC_USART2_CLK_ENABLE();
-    obj->index = 1;
+    obj->index = UART2_INDEX;
     obj->irq = USART2_IRQn;
   }
 #endif
 #if defined(USART3_BASE)
-  else if(obj->uart == USART3) {
+  else if (obj->uart == USART3) {
     __HAL_RCC_USART3_FORCE_RESET();
     __HAL_RCC_USART3_RELEASE_RESET();
     __HAL_RCC_USART3_CLK_ENABLE();
-    obj->index = 2;
+    obj->index = UART3_INDEX;
     obj->irq = USART3_IRQn;
   }
 #endif
 #if defined(UART4_BASE)
-  else if(obj->uart == UART4) {
+  else if (obj->uart == UART4) {
     __HAL_RCC_UART4_FORCE_RESET();
     __HAL_RCC_UART4_RELEASE_RESET();
     __HAL_RCC_UART4_CLK_ENABLE();
-    obj->index = 3;
+    obj->index = UART4_INDEX;
     obj->irq = UART4_IRQn;
   }
 #elif defined(USART4_BASE)
-  else if(obj->uart == USART4) {
+  else if (obj->uart == USART4) {
     __HAL_RCC_USART4_FORCE_RESET();
     __HAL_RCC_USART4_RELEASE_RESET();
     __HAL_RCC_USART4_CLK_ENABLE();
-    obj->index = 3;
+    obj->index = UART4_INDEX;
     obj->irq = USART4_IRQn;
   }
 #endif
 #if defined(UART5_BASE)
-  else if(obj->uart == UART5) {
+  else if (obj->uart == UART5) {
     __HAL_RCC_UART5_FORCE_RESET();
     __HAL_RCC_UART5_RELEASE_RESET();
     __HAL_RCC_UART5_CLK_ENABLE();
-    obj->index = 4;
+    obj->index = UART5_INDEX;
     obj->irq = UART5_IRQn;
   }
 #elif defined(USART5_BASE)
-  else if(obj->uart == USART5) {
+  else if (obj->uart == USART5) {
     __HAL_RCC_USART5_FORCE_RESET();
     __HAL_RCC_USART5_RELEASE_RESET();
     __HAL_RCC_USART5_CLK_ENABLE();
-    obj->index = 4;
+    obj->index = UART5_INDEX;
     obj->irq = USART5_IRQn;
   }
 #endif
 #if defined(USART6_BASE)
-  else if(obj->uart == USART6) {
+  else if (obj->uart == USART6) {
     __HAL_RCC_USART6_FORCE_RESET();
     __HAL_RCC_USART6_RELEASE_RESET();
     __HAL_RCC_USART6_CLK_ENABLE();
-    obj->index = 5;
+    obj->index = UART6_INDEX;
     obj->irq = USART6_IRQn;
   }
 #endif
+#if defined(LPUART1_BASE)
+  else if (obj->uart == LPUART1) {
+    __HAL_RCC_LPUART1_FORCE_RESET();
+    __HAL_RCC_LPUART1_RELEASE_RESET();
+    __HAL_RCC_LPUART1_CLK_ENABLE();
+    obj->index = LPUART1_INDEX;
+    obj->irq = LPUART1_IRQn;
+  }
+#endif
+#if defined(LPUART2_BASE)
+  else if (obj->uart == LPUART2) {
+    __HAL_RCC_LPUART2_FORCE_RESET();
+    __HAL_RCC_LPUART2_RELEASE_RESET();
+    __HAL_RCC_LPUART2_CLK_ENABLE();
+    obj->index = LPUART2_INDEX;
+    obj->irq = LPUART2_IRQn;
+  }
+#endif
+#if defined(LPUART3_BASE)
+  else if (obj->uart == LPUART3) {
+    __HAL_RCC_LPUART3_FORCE_RESET();
+    __HAL_RCC_LPUART3_RELEASE_RESET();
+    __HAL_RCC_LPUART3_CLK_ENABLE();
+    obj->index = LPUART3_INDEX;
+    obj->irq = LPUART3_IRQn;
+  }
+#endif
 #if defined(UART7_BASE)
-  else if(obj->uart == UART7) {
+  else if (obj->uart == UART7) {
     __HAL_RCC_UART7_FORCE_RESET();
     __HAL_RCC_UART7_RELEASE_RESET();
     __HAL_RCC_UART7_CLK_ENABLE();
-    obj->index = 6;
+    obj->index = UART7_INDEX;
     obj->irq = UART7_IRQn;
   }
 #elif defined(USART7_BASE)
-  else if(obj->uart == USART7) {
+  else if (obj->uart == USART7) {
     __HAL_RCC_USART7_FORCE_RESET();
     __HAL_RCC_USART7_RELEASE_RESET();
     __HAL_RCC_USART7_CLK_ENABLE();
-    obj->index = 6;
+    obj->index = UART7_INDEX;
     obj->irq = USART7_IRQn;
   }
 #endif
 #if defined(UART8_BASE)
-  else if(obj->uart == UART8) {
+  else if (obj->uart == UART8) {
     __HAL_RCC_UART8_FORCE_RESET();
     __HAL_RCC_UART8_RELEASE_RESET();
     __HAL_RCC_UART8_CLK_ENABLE();
-    obj->index = 7;
+    obj->index = UART8_INDEX;
     obj->irq = UART8_IRQn;
   }
 #elif defined(USART8_BASE)
-  else if(obj->uart == USART8) {
+  else if (obj->uart == USART8) {
     __HAL_RCC_USART8_FORCE_RESET();
     __HAL_RCC_USART8_RELEASE_RESET();
     __HAL_RCC_USART8_CLK_ENABLE();
-    obj->index = 7;
+    obj->index = UART8_INDEX;
     obj->irq = USART8_IRQn;
   }
 #endif
 #if defined(UART9_BASE)
-  else if(obj->uart == UART9) {
+  else if (obj->uart == UART9) {
     __HAL_RCC_UART9_FORCE_RESET();
     __HAL_RCC_UART9_RELEASE_RESET();
     __HAL_RCC_UART9_CLK_ENABLE();
-    obj->index = 8;
+    obj->index = UART9_INDEX;
     obj->irq = UART9_IRQn;
   }
 #endif
 #if defined(UART10_BASE)
-  else if(obj->uart == UART10) {
+  else if (obj->uart == UART10) {
     __HAL_RCC_UART10_FORCE_RESET();
     __HAL_RCC_UART10_RELEASE_RESET();
     __HAL_RCC_UART10_CLK_ENABLE();
-    obj->index = 9;
+    obj->index = UART10_INDEX;
     obj->irq = UART10_IRQn;
   }
 #endif
+#if defined(USART10_BASE)
+  else if (obj->uart == USART10) {
+    __HAL_RCC_USART10_FORCE_RESET();
+    __HAL_RCC_USART10_RELEASE_RESET();
+    __HAL_RCC_USART10_CLK_ENABLE();
+    obj->index = UART10_INDEX;
+    obj->irq = USART10_IRQn;
+  }
+#endif
+#if defined(USART11_BASE)
+  else if (obj->uart == USART11) {
+    __HAL_RCC_USART11_FORCE_RESET();
+    __HAL_RCC_USART11_RELEASE_RESET();
+    __HAL_RCC_USART11_CLK_ENABLE();
+    obj->index = UART11_INDEX;
+    obj->irq = USART11_IRQn;
+  }
+#endif
+#if defined(UART12_BASE)
+  else if (obj->uart == UART12) {
+    __HAL_RCC_UART12_FORCE_RESET();
+    __HAL_RCC_UART12_RELEASE_RESET();
+    __HAL_RCC_UART12_CLK_ENABLE();
+    obj->index = UART12_INDEX;
+    obj->irq = UART12_IRQn;
+  }
+#endif
+  else {
+    if (obj != &serial_debug) {
+      core_debug("ERROR: [U(S)ART] Peripheral not supported!\n");
+    }
+    return false;
+  }
+  /* Configure UART GPIO pins */
+#if defined(UART_ADVFEATURE_SWAP_INIT)
+  uint32_t pin_swap = UART_ADVFEATURE_SWAP_DISABLE;
+#endif
+  if (uart_tx != NP) {
+    /* Regular GPIO */
+    pinmap_pinout(obj->pin_tx, PinMap_UART_TX);
+    if (uart_rx != NP) {
+      pinmap_pinout(obj->pin_rx, PinMap_UART_RX);
+    }
+  }
+#if defined(UART_ADVFEATURE_SWAP_INIT)
+  else if (uart_tx_swap != NP) {
+    /* Swapped GPIO */
+    pinmap_pinout(obj->pin_tx, PinMap_UART_RX);
+    if (uart_rx_swap != NP) {
+      pinmap_pinout(obj->pin_rx, PinMap_UART_TX);
+    }
+    pin_swap = UART_ADVFEATURE_SWAP_ENABLE;
+  }
+#endif
 
-  //Configure GPIOs
-  //RX
-  port = set_GPIO_Port_Clock(STM_PORT(obj->pin_rx));
-  function = pinmap_function(obj->pin_rx, PinMap_UART_RX);
-  GPIO_InitStruct.Pin         = STM_GPIO_PIN(obj->pin_rx);
-  GPIO_InitStruct.Mode        = STM_PIN_MODE(function);
-  GPIO_InitStruct.Speed       = GPIO_SPEED_FREQ_HIGH;
-  GPIO_InitStruct.Pull        = STM_PIN_PUPD(function);
-#ifdef STM32F1xx
-  pin_SetF1AFPin(STM_PIN_AFNUM(function));
-#else
-  GPIO_InitStruct.Alternate   = STM_PIN_AFNUM(function);
-#endif /* STM32F1xx */
-  HAL_GPIO_Init(port, &GPIO_InitStruct);
+  /* Configure flow control */
+  uint32_t flow_control = UART_HWCONTROL_NONE;
+  if (uart_rts != NP) {
+    flow_control |= UART_HWCONTROL_RTS;
+    pinmap_pinout(obj->pin_rts, PinMap_UART_RTS);
+  }
+  if (uart_cts != NP) {
+    flow_control |= UART_HWCONTROL_CTS;
+    pinmap_pinout(obj->pin_cts, PinMap_UART_CTS);
+  }
 
-  //TX
-  port = set_GPIO_Port_Clock(STM_PORT(obj->pin_tx));
-  function = pinmap_function(obj->pin_tx, PinMap_UART_TX);
-  GPIO_InitStruct.Pin         = STM_GPIO_PIN(obj->pin_tx);
-  GPIO_InitStruct.Mode        = STM_PIN_MODE(function);
-  GPIO_InitStruct.Speed       = GPIO_SPEED_FREQ_HIGH;
-  GPIO_InitStruct.Pull        = STM_PIN_PUPD(function);
-#ifdef STM32F1xx
-  pin_SetF1AFPin(STM_PIN_AFNUM(function));
-#else
-  GPIO_InitStruct.Alternate   = STM_PIN_AFNUM(function);
-#endif /* STM32F1xx */
-  HAL_GPIO_Init(port, &GPIO_InitStruct);
-
-  //Configure uart
+  /* Configure uart */
   uart_handlers[obj->index] = huart;
   huart->Instance          = (USART_TypeDef *)(obj->uart);
-  huart->Init.BaudRate     = obj->baudrate;
-  huart->Init.WordLength   = obj->databits;
-  huart->Init.StopBits     = obj->stopbits;
-  huart->Init.Parity       = obj->parity;
+  huart->Init.BaudRate     = baudrate;
+  huart->Init.WordLength   = databits;
+  huart->Init.StopBits     = stopbits;
+  huart->Init.Parity       = parity;
   huart->Init.Mode         = UART_MODE_TX_RX;
-  huart->Init.HwFlowCtl    = UART_HWCONTROL_NONE;
+  huart->Init.HwFlowCtl    = flow_control;
   huart->Init.OverSampling = UART_OVERSAMPLING_16;
-  // huart->Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
-
-  if(HAL_UART_Init(huart) != HAL_OK) {
-    return;
+#if defined(UART_ADVFEATURE_NO_INIT)
+  // Default value
+  huart->AdvancedInit.AdvFeatureInit = UART_ADVFEATURE_NO_INIT;
+#if defined(UART_ADVFEATURE_SWAP_INIT)
+  huart->AdvancedInit.AdvFeatureInit |= UART_ADVFEATURE_SWAP_INIT;
+  huart->AdvancedInit.Swap = pin_swap;
+#endif
+#if defined(UART_ADVFEATURE_RXINVERT_INIT)
+  if (rx_invert) {
+    huart->AdvancedInit.AdvFeatureInit |= UART_ADVFEATURE_RXINVERT_INIT;
+    huart->AdvancedInit.RxPinLevelInvert = UART_ADVFEATURE_RXINV_ENABLE;
   }
+#endif
+#if defined(UART_ADVFEATURE_TXINVERT_INIT)
+  if (tx_invert) {
+    huart->AdvancedInit.AdvFeatureInit |= UART_ADVFEATURE_TXINVERT_INIT;
+    huart->AdvancedInit.TxPinLevelInvert = UART_ADVFEATURE_TXINV_ENABLE;
+  }
+#endif
+#if defined(UART_ADVFEATURE_DATAINVERT_INIT)
+  if (data_invert) {
+    huart->AdvancedInit.AdvFeatureInit |= UART_ADVFEATURE_DATAINVERT_INIT;
+    huart->AdvancedInit.DataInvert = UART_ADVFEATURE_DATAINV_ENABLE;
+  }
+#endif
+#else /* UART_ADVFEATURE_NO_INIT */
+  UNUSED(rx_invert);
+  UNUSED(tx_invert);
+  UNUSED(data_invert);
+#endif
+#ifdef UART_ONE_BIT_SAMPLE_DISABLE
+  huart->Init.OneBitSampling = UART_ONE_BIT_SAMPLE_DISABLE;
+#endif
+
+  /* Set the NVIC priority for future interrupts */
+  HAL_NVIC_SetPriority(obj->irq, UART_IRQ_PRIO, UART_IRQ_SUBPRIO);
+
+#if defined(LPUART1_BASE) || defined(LPUART2_BASE)
+  /*
+   * Note that LPUART clock source must be in the range
+   * [3 x baud rate, 4096 x baud rate]
+   * check Reference Manual
+   */
+  if ((obj->uart == LPUART1)
+#if defined(LPUART2_BASE)
+      || (obj->uart == LPUART2)
+#endif
+#if defined(LPUART3_BASE)
+      || (obj->uart == LPUART3)
+#endif
+     ) {
+    if (baudrate <= 9600) {
+#if defined(USART_CR3_UCESM)
+      HAL_UARTEx_EnableClockStopMode(huart);
+#endif
+      HAL_UARTEx_EnableStopMode(huart);
+    } else {
+#if defined(USART_CR3_UCESM)
+      HAL_UARTEx_DisableClockStopMode(huart);
+#endif
+      HAL_UARTEx_DisableStopMode(huart);
+    }
+    /* Trying default LPUART clock source */
+    if ((uart_rx == NP) && (uart_rx_swap == NP)) {
+      if (HAL_HalfDuplex_Init(huart) == HAL_OK) {
+        return true;
+      }
+    } else if (HAL_UART_Init(huart) == HAL_OK) {
+      return true;
+    }
+    /* Trying to change LPUART clock source */
+    /* If baudrate is lower than or equal to 9600 try to change to LSE */
+    if (baudrate <= 9600) {
+      /* Enable the clock if not already set by user */
+      enableClock(LSE_CLOCK);
+      if (LL_RCC_LSE_IsReady()) {
+        if (obj->uart == LPUART1) {
+#if defined(__HAL_RCC_LPUART1_CONFIG)
+          __HAL_RCC_LPUART1_CONFIG(RCC_LPUART1CLKSOURCE_LSE);
+#elif defined(__HAL_RCC_LPUART1_CLK_CONFIG)
+          __HAL_RCC_LPUART1_CLK_CONFIG(RCC_LPUART1_CLKSOURCE_LSE);
+#else
+#error "LPUART1 clock source config  not defined"
+#endif
+        }
+#if defined(LPUART2_BASE)
+        if (obj->uart == LPUART2) {
+          __HAL_RCC_LPUART2_CONFIG(RCC_LPUART2CLKSOURCE_LSE);
+        }
+#endif
+#if defined(LPUART3_BASE)
+        if (obj->uart == LPUART3) {
+          __HAL_RCC_LPUART3_CONFIG(RCC_LPUART3CLKSOURCE_LSE);
+        }
+#endif
+        if ((uart_rx == NP) && (uart_rx_swap == NP)) {
+          if (HAL_HalfDuplex_Init(huart) == HAL_OK) {
+            return true;
+          }
+        } else if (HAL_UART_Init(huart) == HAL_OK) {
+          return true;
+        }
+      }
+    }
+#if defined(__HAL_RCC_LPUART1_CONFIG)
+    if (LL_RCC_HSI_IsReady()) {
+      if (obj->uart == LPUART1) {
+        __HAL_RCC_LPUART1_CONFIG(RCC_LPUART1CLKSOURCE_HSI);
+      }
+#if defined(LPUART2_BASE)
+      if (obj->uart == LPUART2) {
+        __HAL_RCC_LPUART2_CONFIG(RCC_LPUART2CLKSOURCE_HSI);
+      }
+#endif
+#if defined(LPUART3_BASE)
+      if (obj->uart == LPUART3) {
+        __HAL_RCC_LPUART3_CONFIG(RCC_LPUART3CLKSOURCE_HSI);
+      }
+#endif
+      if ((uart_rx == NP) && (uart_rx_swap == NP)) {
+        if (HAL_HalfDuplex_Init(huart) == HAL_OK) {
+          return true;
+        }
+      } else if (HAL_UART_Init(huart) == HAL_OK) {
+        return true;
+      }
+    }
+#endif /* __HAL_RCC_LPUART1_CONFIG */
+    if (obj->uart == LPUART1) {
+#if defined(RCC_LPUART1CLKSOURCE_CSI)
+      __HAL_RCC_LPUART1_CONFIG(RCC_LPUART1CLKSOURCE_CSI);
+#elif defined(RCC_LPUART1CLKSOURCE_PCLK1)
+      __HAL_RCC_LPUART1_CONFIG(RCC_LPUART1CLKSOURCE_PCLK1);
+#elif defined(RCC_LPUART1CLKSOURCE_PCLK3)
+      __HAL_RCC_LPUART1_CONFIG(RCC_LPUART1CLKSOURCE_PCLK3);
+#elif defined(RCC_LPUART1_CLKSOURCE_16M)
+      __HAL_RCC_LPUART1_CLK_CONFIG(RCC_LPUART1_CLKSOURCE_16M);
+#endif
+    }
+#if defined(LPUART2_BASE)
+    if (obj->uart == LPUART2) {
+      __HAL_RCC_LPUART2_CONFIG(RCC_LPUART2CLKSOURCE_PCLK1);
+    }
+#endif
+#if defined(LPUART3_BASE)
+    if (obj->uart == LPUART3) {
+      __HAL_RCC_LPUART3_CONFIG(RCC_LPUART3CLKSOURCE_PCLK1);
+    }
+#endif
+    if ((uart_rx == NP) && (uart_rx_swap == NP)) {
+      if (HAL_HalfDuplex_Init(huart) == HAL_OK) {
+        return true;
+      }
+    } else if (HAL_UART_Init(huart) == HAL_OK) {
+      return true;
+    }
+#if defined(RCC_LPUART1CLKSOURCE_SYSCLK)
+    if (obj->uart == LPUART1) {
+      __HAL_RCC_LPUART1_CONFIG(RCC_LPUART1CLKSOURCE_SYSCLK);
+    }
+#endif
+#if defined(LPUART2_BASE)
+    if (obj->uart == LPUART2) {
+      __HAL_RCC_LPUART2_CONFIG(RCC_LPUART2CLKSOURCE_SYSCLK);
+    }
+#endif
+#if defined(LPUART3_BASE)
+    if (obj->uart == LPUART3) {
+      __HAL_RCC_LPUART3_CONFIG(RCC_LPUART3CLKSOURCE_SYSCLK);
+    }
+#endif
+  }
+#endif
+
+  if ((uart_rx == NP) && (uart_rx_swap == NP)) {
+    if (HAL_HalfDuplex_Init(huart) != HAL_OK) {
+      return false;
+    }
+  } else if (HAL_UART_Init(huart) != HAL_OK) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -302,107 +604,150 @@ void uart_init(serial_t *obj)
   */
 void uart_deinit(serial_t *obj)
 {
-  GPIO_InitTypeDef GPIO_InitStruct;
-  GPIO_TypeDef *port;
-  uint32_t function;
+  /* Ensure uart is set to prevent deinitializing uart at index 0 */
+  if (obj->uart) {
 
-  // Reset UART and disable clock
-  switch (obj->index) {
+    GPIO_InitTypeDef GPIO_InitStruct;
+    GPIO_TypeDef *port;
+    /* Reset UART and disable clock */
+    switch (obj->index) {
 #if defined(USART1_BASE)
-    case 0:
+      case UART1_INDEX:
         __HAL_RCC_USART1_FORCE_RESET();
         __HAL_RCC_USART1_RELEASE_RESET();
         __HAL_RCC_USART1_CLK_DISABLE();
         break;
 #endif
 #if defined(USART2_BASE)
-    case 1:
+      case UART2_INDEX:
         __HAL_RCC_USART2_FORCE_RESET();
         __HAL_RCC_USART2_RELEASE_RESET();
         __HAL_RCC_USART2_CLK_DISABLE();
         break;
 #endif
 #if defined(USART3_BASE)
-    case 2:
+      case UART3_INDEX:
         __HAL_RCC_USART3_FORCE_RESET();
         __HAL_RCC_USART3_RELEASE_RESET();
         __HAL_RCC_USART3_CLK_DISABLE();
         break;
 #endif
 #if defined(UART4_BASE)
-    case 3:
+      case UART4_INDEX:
         __HAL_RCC_UART4_FORCE_RESET();
         __HAL_RCC_UART4_RELEASE_RESET();
         __HAL_RCC_UART4_CLK_DISABLE();
         break;
 #elif defined(USART4_BASE)
-    case 3:
+      case UART4_INDEX:
         __HAL_RCC_USART4_FORCE_RESET();
         __HAL_RCC_USART4_RELEASE_RESET();
         __HAL_RCC_USART4_CLK_DISABLE();
         break;
 #endif
 #if defined(UART5_BASE)
-    case 4:
+      case UART5_INDEX:
         __HAL_RCC_UART5_FORCE_RESET();
         __HAL_RCC_UART5_RELEASE_RESET();
         __HAL_RCC_UART5_CLK_DISABLE();
         break;
 #elif defined(USART5_BASE)
-    case 4:
+      case UART5_INDEX:
         __HAL_RCC_USART5_FORCE_RESET();
         __HAL_RCC_USART5_RELEASE_RESET();
         __HAL_RCC_USART5_CLK_DISABLE();
         break;
 #endif
 #if defined(USART6_BASE)
-    case 5:
+      case UART6_INDEX:
         __HAL_RCC_USART6_FORCE_RESET();
         __HAL_RCC_USART6_RELEASE_RESET();
         __HAL_RCC_USART6_CLK_DISABLE();
         break;
 #endif
+#if defined(LPUART1_BASE)
+      case LPUART1_INDEX:
+        __HAL_RCC_LPUART1_FORCE_RESET();
+        __HAL_RCC_LPUART1_RELEASE_RESET();
+        __HAL_RCC_LPUART1_CLK_DISABLE();
+        break;
+#endif
+#if defined(LPUART2_BASE)
+      case LPUART2_INDEX:
+        __HAL_RCC_LPUART2_FORCE_RESET();
+        __HAL_RCC_LPUART2_RELEASE_RESET();
+        __HAL_RCC_LPUART2_CLK_DISABLE();
+        break;
+#endif
+#if defined(LPUART3_BASE)
+      case LPUART3_INDEX:
+        __HAL_RCC_LPUART3_FORCE_RESET();
+        __HAL_RCC_LPUART3_RELEASE_RESET();
+        __HAL_RCC_LPUART3_CLK_DISABLE();
+        break;
+#endif
 #if defined(UART7_BASE)
-    case 6:
+      case UART7_INDEX:
         __HAL_RCC_UART7_FORCE_RESET();
         __HAL_RCC_UART7_RELEASE_RESET();
         __HAL_RCC_UART7_CLK_DISABLE();
         break;
 #elif defined(USART7_BASE)
-    case 6:
+      case UART7_INDEX:
         __HAL_RCC_USART7_FORCE_RESET();
         __HAL_RCC_USART7_RELEASE_RESET();
         __HAL_RCC_USART7_CLK_DISABLE();
         break;
 #endif
 #if defined(UART8_BASE)
-    case 7:
+      case UART8_INDEX:
         __HAL_RCC_UART8_FORCE_RESET();
         __HAL_RCC_UART8_RELEASE_RESET();
         __HAL_RCC_UART8_CLK_DISABLE();
         break;
 #elif defined(USART8_BASE)
-    case 7:
+      case UART8_INDEX:
         __HAL_RCC_USART8_FORCE_RESET();
         __HAL_RCC_USART8_RELEASE_RESET();
         __HAL_RCC_USART8_CLK_DISABLE();
         break;
 #endif
 #if defined(UART9_BASE)
-    case 8:
+      case UART9_INDEX:
         __HAL_RCC_UART9_FORCE_RESET();
         __HAL_RCC_UART9_RELEASE_RESET();
         __HAL_RCC_UART9_CLK_DISABLE();
         break;
 #endif
 #if defined(UART10_BASE)
-    case 9:
+      case UART10_INDEX:
         __HAL_RCC_UART10_FORCE_RESET();
         __HAL_RCC_UART10_RELEASE_RESET();
         __HAL_RCC_UART10_CLK_DISABLE();
         break;
 #endif
-}
+#if defined(USART10_BASE)
+      case UART10_INDEX:
+        __HAL_RCC_USART10_FORCE_RESET();
+        __HAL_RCC_USART10_RELEASE_RESET();
+        __HAL_RCC_USART10_CLK_DISABLE();
+        break;
+#endif
+#if defined(USART11_BASE)
+      case UART11_INDEX:
+        __HAL_RCC_USART11_FORCE_RESET();
+        __HAL_RCC_USART11_RELEASE_RESET();
+        __HAL_RCC_USART11_CLK_DISABLE();
+        break;
+#endif
+#if defined(UART12_BASE)
+      case UART12_INDEX:
+        __HAL_RCC_UART12_FORCE_RESET();
+        __HAL_RCC_UART12_RELEASE_RESET();
+        __HAL_RCC_UART12_CLK_DISABLE();
+        break;
+#endif
+    }
 
   port = set_GPIO_Port_Clock(STM_PORT(obj->pin_rx));
   function = pinmap_function(obj->pin_rx, PinMap_UART_RX);
@@ -418,48 +763,134 @@ void uart_deinit(serial_t *obj)
   GPIO_InitStruct.Pull        = STM_PIN_PUPD(function);
   HAL_GPIO_Init(port, &GPIO_InitStruct);
 
-  HAL_UART_DeInit(uart_handlers[obj->index]);
-}
+    HAL_UART_DeInit(uart_handlers[obj->index]);
 
-/**
-  * @brief  write the data on the uart
-  * @param  obj : pointer to serial_t structure
-  * @param  data : byte to write
-  * @param  size : number of data to write
-  * @retval The number of bytes written
-  */
-size_t uart_write(serial_t *obj, uint8_t data, uint16_t size)
-{
-  if(HAL_UART_Transmit(uart_handlers[obj->index], &data, size, TX_TIMEOUT) == HAL_OK) {
-    return size;
-  } else {
-    return 0;
+    /* Release uart debug to ensure init */
+    if (serial_debug.index == obj->index) {
+      serial_debug.index = UART_NUM;
+    }
   }
 }
+
+#if defined(HAL_PWR_MODULE_ENABLED) && (defined(UART_IT_WUF) || defined(LPUART1_BASE))
+/**
+  * @brief  Function called to configure the uart interface for low power
+  * @param  obj : pointer to serial_t structure
+  * @retval None
+  */
+void uart_config_lowpower(serial_t *obj)
+{
+  if (obj == NULL) {
+    return;
+  }
+  /* Ensure clock is enable */
+#if defined(STM32WB0x)
+  enableClock(LSE_CLOCK);
+#else
+  enableClock(HSI_CLOCK);
+#endif
+
+  hsem_lock(CFG_HW_RCC_CRRCR_CCIPR_SEMID, HSEM_LOCK_DEFAULT_RETRY);
+  /* Configure HSI as source clock for low power wakeup clock */
+  switch (obj->index) {
+#if defined(USART1_BASE)
+    case UART1_INDEX:
+      /* STM32WB0x direct clock CLK_16M */
+#if defined(__HAL_RCC_GET_USART1_SOURCE)
+      if (__HAL_RCC_GET_USART1_SOURCE() != RCC_USART1CLKSOURCE_HSI) {
+        __HAL_RCC_USART1_CONFIG(RCC_USART1CLKSOURCE_HSI);
+      }
+#endif
+      break;
+#endif
+#if defined(USART2_BASE) && defined(__HAL_RCC_USART2_CONFIG)
+    case UART2_INDEX:
+      if (__HAL_RCC_GET_USART2_SOURCE() != RCC_USART2CLKSOURCE_HSI) {
+        __HAL_RCC_USART2_CONFIG(RCC_USART2CLKSOURCE_HSI);
+      }
+      break;
+#endif
+#if defined(USART3_BASE) && defined(__HAL_RCC_USART3_CONFIG)
+    case UART3_INDEX:
+      if (__HAL_RCC_GET_USART3_SOURCE() != RCC_USART3CLKSOURCE_HSI) {
+        __HAL_RCC_USART3_CONFIG(RCC_USART3CLKSOURCE_HSI);
+      }
+      break;
+#endif
+#if defined(UART4_BASE) && defined(__HAL_RCC_UART4_CONFIG)
+    case UART4_INDEX:
+      if (__HAL_RCC_GET_UART4_SOURCE() != RCC_UART4CLKSOURCE_HSI) {
+        __HAL_RCC_UART4_CONFIG(RCC_UART4CLKSOURCE_HSI);
+      }
+      break;
+#endif
+#if defined(UART5_BASE) && defined(__HAL_RCC_UART5_CONFIG)
+    case UART5_INDEX:
+      if (__HAL_RCC_GET_UART5_SOURCE() != RCC_UART5CLKSOURCE_HSI) {
+        __HAL_RCC_UART5_CONFIG(RCC_UART5CLKSOURCE_HSI);
+      }
+      break;
+#endif
+#if defined(LPUART1_BASE) && (defined(__HAL_RCC_LPUART1_CONFIG) || defined(__HAL_RCC_LPUART1_CLK_CONFIG))
+    /* LPUART1 is used for low power wakeup */
+    case LPUART1_INDEX:
+#if defined(__HAL_RCC_LPUART1_CONFIG)
+#ifdef __HAL_RCC_LPUART1_CLKAM_ENABLE
+      __HAL_RCC_LPUART1_CLKAM_ENABLE();
+#endif
+      if (__HAL_RCC_GET_LPUART1_SOURCE() != RCC_LPUART1CLKSOURCE_HSI) {
+        __HAL_RCC_LPUART1_CONFIG(RCC_LPUART1CLKSOURCE_HSI);
+      }
+#elif defined(__HAL_RCC_LPUART1_CLK_CONFIG)
+      if (__HAL_RCC_GET_LPUART1_CLK_CONFIG() != RCC_LPUART1_CLKSOURCE_LSE) {
+        __HAL_RCC_LPUART1_CLK_CONFIG(RCC_LPUART1_CLKSOURCE_LSE);
+      }
+#endif
+      break;
+#endif
+#if defined(LPUART2_BASE) && defined(__HAL_RCC_LPUART2_CONFIG)
+    case LPUART2_INDEX:
+      if (__HAL_RCC_GET_LPUART2_SOURCE() != RCC_LPUART2CLKSOURCE_HSI) {
+        __HAL_RCC_LPUART2_CONFIG(RCC_LPUART2CLKSOURCE_HSI);
+      }
+      break;
+#endif
+#if defined(LPUART3_BASE) && defined(__HAL_RCC_LPUART3_CONFIG)
+    case LPUART3_INDEX:
+      if (__HAL_RCC_GET_LPUART3_SOURCE() != RCC_LPUART3CLKSOURCE_HSI) {
+        __HAL_RCC_LPUART3_CONFIG(RCC_LPUART3CLKSOURCE_HSI);
+      }
+      break;
+#endif
+  }
+#if defined(UART_WAKEUP_EXTI_LINE)
+  /* Enable EXTI wakeup interrupt if defined */
+  LL_EXTI_EnableIT_0_31(UART_WAKEUP_EXTI_LINE);
+#endif
+  hsem_unlock(CFG_HW_RCC_CRRCR_CCIPR_SEMID);
+}
+#endif
 
 /**
   * @brief  Function called to initialize the debug uart interface
   * @note   Call only if debug U(S)ART peripheral is not already initialized
   *         by a Serial instance
   *         Default config: 8N1
-  * @retval None
+  * @retval boolean status
   */
-void uart_debug_init(void)
+bool uart_debug_init(void)
 {
-  if ( DEBUG_UART != NP) {
-    serial_debug.pin_rx = pinmap_pin(DEBUG_UART, PinMap_UART_RX);
+  bool status = false;
+  if (DEBUG_UART != NP) {
 #if defined(DEBUG_PINNAME_TX)
     serial_debug.pin_tx = DEBUG_PINNAME_TX;
 #else
     serial_debug.pin_tx = pinmap_pin(DEBUG_UART, PinMap_UART_TX);
 #endif
-    serial_debug.baudrate = DEBUG_UART_BAUDRATE;
-    serial_debug.parity = UART_PARITY_NONE;
-    serial_debug.databits = UART_WORDLENGTH_8B;
-    serial_debug.stopbits = UART_STOPBITS_1;
-
-    uart_init(&serial_debug);
+    /* serial_debug.pin_rx set by default to NC to configure in half duplex mode */
+    status = uart_init(&serial_debug, DEBUG_UART_BAUDRATE, UART_WORDLENGTH_8B, UART_PARITY_NONE, UART_STOPBITS_1, false, false, false);
   }
+  return status;
 }
 
 /**
@@ -470,36 +901,43 @@ void uart_debug_init(void)
   */
 size_t uart_debug_write(uint8_t *data, uint32_t size)
 {
-  uint8_t index = 0;
   uint32_t tickstart = HAL_GetTick();
+  serial_t *obj = NULL;
 
-  if (DEBUG_UART == NP) {
-    return 0;
-  }
-  /* Search if DEBUG_UART already initialized */
-  for(index = 0; index < UART_NUM; index++) {
-    if(uart_handlers[index] != NULL) {
-      if(DEBUG_UART == uart_handlers[index]->Instance) {
-        break;
+  if (serial_debug.index >= UART_NUM) {
+    if (DEBUG_UART == NP) {
+      return 0;
+    }
+
+    /* Search if DEBUG_UART already initialized */
+    for (serial_debug.index = 0; serial_debug.index < UART_NUM; serial_debug.index++) {
+      if (uart_handlers[serial_debug.index] != NULL) {
+        if (DEBUG_UART == uart_handlers[serial_debug.index]->Instance) {
+          break;
+        }
       }
     }
-  }
 
-  if(index >= UART_NUM) {
-    /* DEBUG_UART not initialized */
-    if( serial_debug.index >= UART_NUM ) {
-      uart_debug_init();
-      if( serial_debug.index >= UART_NUM ) {
+    if (serial_debug.index >= UART_NUM) {
+      /* DEBUG_UART not initialized */
+      if (!uart_debug_init()) {
         return 0;
       }
     }
-    index = serial_debug.index;
+  }
+  obj = get_serial_obj(uart_handlers[serial_debug.index]);
+  if (!obj) {
+    return 0;
   }
 
-  while(HAL_UART_Transmit(uart_handlers[index], data, size, TX_TIMEOUT) != HAL_OK) {
-    if((HAL_GetTick() - tickstart) >=  TX_TIMEOUT) {
+  while (serial_tx_active(obj)) {
+    if ((HAL_GetTick() - tickstart) >= TX_TIMEOUT) {
       return 0;
     }
+  }
+
+  if (HAL_UART_Transmit(&(obj->handle), data, size, TX_TIMEOUT) != HAL_OK) {
+    size = 0;
   }
 
   return size;
@@ -513,7 +951,7 @@ size_t uart_debug_write(uint8_t *data, uint32_t size)
  */
 uint8_t serial_rx_active(serial_t *obj)
 {
-  return ((obj == NULL) ? 1 : (HAL_UART_GetState(uart_handlers[obj->index]) == HAL_UART_STATE_BUSY_RX));
+  return ((HAL_UART_GetState(uart_handlers[obj->index]) & HAL_UART_STATE_BUSY_RX) == HAL_UART_STATE_BUSY_RX);
 }
 
 /**
@@ -524,7 +962,7 @@ uint8_t serial_rx_active(serial_t *obj)
  */
 uint8_t serial_tx_active(serial_t *obj)
 {
-  return ((obj == NULL) ? 1 : (HAL_UART_GetState(uart_handlers[obj->index]) == HAL_UART_STATE_BUSY_TX));
+  return ((HAL_UART_GetState(uart_handlers[obj->index]) & HAL_UART_STATE_BUSY_TX) == HAL_UART_STATE_BUSY_TX);
 }
 
 /**
@@ -532,20 +970,19 @@ uint8_t serial_tx_active(serial_t *obj)
   * @param  obj : pointer to serial_t structure
   * @retval last character received
   */
-int uart_getc(serial_t *obj, unsigned char* c)
+int uart_getc(serial_t *obj, unsigned char *c)
 {
-  if(obj == NULL) {
+  if (obj == NULL) {
     return -1;
   }
 
   if (serial_rx_active(obj)) {
-      return -1; // transaction ongoing
+    return -1; /* Transaction ongoing */
   }
 
   *c = (unsigned char)(obj->recv);
-  // Restart RX irq
-  UART_HandleTypeDef *huart = uart_handlers[obj->index];
-  HAL_UART_Receive_IT(huart, &(obj->recv), 1);
+  /* Restart RX irq */
+  HAL_UART_Receive_IT(uart_handlers[obj->index], &(obj->recv), 1);
 
   return 0;
 }
@@ -557,26 +994,25 @@ int uart_getc(serial_t *obj, unsigned char* c)
  * @param callback : function call at the end of reception
  * @retval none
  */
-void uart_attach_rx_callback(serial_t *obj, void (*callback)(serial_t*))
+void uart_attach_rx_callback(serial_t *obj, void (*callback)(serial_t *))
 {
-  if(obj == NULL) {
+  if (obj == NULL) {
     return;
   }
 
-  // Exit if a reception is already on-going
+  /* Exit if a reception is already on-going */
   if (serial_rx_active(obj)) {
     return;
   }
+  obj->rx_callback = callback;
 
-  rx_callback[obj->index] = callback;
-  rx_callback_obj[obj->index] = obj;
+  /* Must disable interrupt to prevent handle lock contention */
+  HAL_NVIC_DisableIRQ(obj->irq);
 
-  HAL_NVIC_SetPriority(obj->irq, 0, 1);
+  HAL_UART_Receive_IT(uart_handlers[obj->index], &(obj->recv), 1);
+
+  /* Enable interrupt */
   HAL_NVIC_EnableIRQ(obj->irq);
-
-  if(HAL_UART_Receive_IT(uart_handlers[obj->index], &(obj->recv), 1) != HAL_OK) {
-    return;
-  }
 }
 
 /**
@@ -586,22 +1022,46 @@ void uart_attach_rx_callback(serial_t *obj, void (*callback)(serial_t*))
  * @param callback : function call at the end of transmission
  * @retval none
  */
-void uart_attach_tx_callback(serial_t *obj, int (*callback)(serial_t*))
+void uart_attach_tx_callback(serial_t *obj, int (*callback)(serial_t *), size_t size)
 {
-  if(obj == NULL) {
+  if (obj == NULL) {
     return;
   }
+  obj->tx_callback = callback;
 
-  tx_callback[obj->index] = callback;
-  tx_callback_obj[obj->index] = obj;
+  /* Must disable interrupt to prevent handle lock contention */
+  HAL_NVIC_DisableIRQ(obj->irq);
 
-  // Enable interrupt
-  HAL_NVIC_SetPriority(obj->irq, 0, 2);
+  /* The following function will enable UART_IT_TXE and error interrupts */
+  HAL_UART_Transmit_IT(uart_handlers[obj->index], &obj->tx_buff[obj->tx_tail], size);
+
+  /* Enable interrupt */
   HAL_NVIC_EnableIRQ(obj->irq);
+}
 
-  // the following function will enable UART_IT_TXE and error interrupts
-  if (HAL_UART_Transmit_IT(uart_handlers[obj->index], &obj->tx_buff[obj->tx_tail], 1) != HAL_OK) {
-    return;
+/**
+ * Enable transmitter for half-duplex mode. NOOP in full-fuplex mode
+ *
+ * @param obj : pointer to serial_t structure
+ * @retval none
+ */
+void uart_enable_tx(serial_t *obj)
+{
+  if (obj != NULL && obj->pin_rx == NC) {
+    HAL_HalfDuplex_EnableTransmitter(uart_handlers[obj->index]);
+  }
+}
+
+/**
+ * Enable receiver for half-duplex mode. NOOP in full-fuplex mode
+ *
+ * @param obj : pointer to serial_t structure
+ * @retval none
+ */
+void uart_enable_rx(serial_t *obj)
+{
+  if (obj != NULL && obj->pin_rx == NC) {
+    HAL_HalfDuplex_EnableReceiver(uart_handlers[obj->index]);
   }
 }
 
@@ -610,21 +1070,23 @@ void uart_attach_tx_callback(serial_t *obj, int (*callback)(serial_t*))
   * @param  UartHandle pointer on the uart reference
   * @retval index
   */
+/*
 uint8_t uart_index(UART_HandleTypeDef *huart)
 {
   uint8_t i = 0;
-  if(huart == NULL) {
+  if (huart == NULL) {
     return UART_NUM;
   }
 
-  for(i = 0; i < UART_NUM; i++) {
-    if(huart == uart_handlers[i]) {
+  for (i = 0; i < UART_NUM; i++) {
+    if (huart == uart_handlers[i]) {
       break;
     }
   }
 
   return i;
 }
+*/
 
 /**
   * @brief  Rx Transfer completed callback
@@ -633,10 +1095,9 @@ uint8_t uart_index(UART_HandleTypeDef *huart)
   */
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
-  uint8_t index = uart_index(huart);
-
-  if(index < UART_NUM) {
-    rx_callback[index](rx_callback_obj[index]);
+  serial_t *obj = get_serial_obj(huart);
+  if (obj) {
+    obj->rx_callback(obj);
   }
 }
 
@@ -645,16 +1106,11 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
   * @param  UartHandle pointer on the uart reference
   * @retval None
   */
-void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
-  uint8_t index = uart_index(huart);
-  serial_t *obj = tx_callback_obj[index];
-
-  if(index < UART_NUM) {
-    if(tx_callback[index](obj) != -1) {
-      if (HAL_UART_Transmit_IT(uart_handlers[obj->index], &obj->tx_buff[obj->tx_tail], 1) != HAL_OK) {
-        return;
-      }
-    }
+void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
+{
+  serial_t *obj = get_serial_obj(huart);
+  if (obj) {
+    obj->tx_callback(obj);
   }
 }
 
@@ -665,30 +1121,32 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart) {
   */
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
-  volatile uint32_t tmpval;
 #if defined(STM32F1xx) || defined(STM32F2xx) || defined(STM32F4xx) || defined(STM32L1xx)
   if (__HAL_UART_GET_FLAG(huart, UART_FLAG_PE) != RESET) {
-    tmpval = huart->Instance->DR; // Clear PE flag
+    __HAL_UART_CLEAR_PEFLAG(huart); /* Clear PE flag */
   } else if (__HAL_UART_GET_FLAG(huart, UART_FLAG_FE) != RESET) {
-    tmpval = huart->Instance->DR; // Clear FE flag
+    __HAL_UART_CLEAR_FEFLAG(huart); /* Clear FE flag */
   } else if (__HAL_UART_GET_FLAG(huart, UART_FLAG_NE) != RESET) {
-    tmpval = huart->Instance->DR; // Clear NE flag
+    __HAL_UART_CLEAR_NEFLAG(huart); /* Clear NE flag */
   } else if (__HAL_UART_GET_FLAG(huart, UART_FLAG_ORE) != RESET) {
-    tmpval = huart->Instance->DR; // Clear ORE flag
+    __HAL_UART_CLEAR_OREFLAG(huart); /* Clear ORE flag */
   }
 #else
   if (__HAL_UART_GET_FLAG(huart, UART_FLAG_PE) != RESET) {
-    tmpval = huart->Instance->RDR; // Clear PE flag
+    __HAL_UART_CLEAR_FLAG(huart, UART_CLEAR_PEF); /* Clear PE flag */
   } else if (__HAL_UART_GET_FLAG(huart, UART_FLAG_FE) != RESET) {
-    tmpval = huart->Instance->RDR; // Clear FE flag
+    __HAL_UART_CLEAR_FLAG(huart, UART_CLEAR_FEF); /* Clear FE flag */
   } else if (__HAL_UART_GET_FLAG(huart, UART_FLAG_NE) != RESET) {
-    tmpval = huart->Instance->RDR; // Clear NE flag
+    __HAL_UART_CLEAR_FLAG(huart, UART_CLEAR_NEF); /* Clear NE flag */
   } else if (__HAL_UART_GET_FLAG(huart, UART_FLAG_ORE) != RESET) {
-    tmpval = huart->Instance->RDR; // Clear ORE flag
+    __HAL_UART_CLEAR_FLAG(huart, UART_CLEAR_OREF); /* Clear ORE flag */
   }
 #endif
-
-  UNUSED(tmpval);
+  /* Restart receive interrupt after any error */
+  serial_t *obj = get_serial_obj(huart);
+  if (obj && !serial_rx_active(obj)) {
+    HAL_UART_Receive_IT(huart, &(obj->recv), 1);
+  }
 }
 
 /**
@@ -700,7 +1158,7 @@ void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 void USART1_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(USART1_IRQn);
-  HAL_UART_IRQHandler(uart_handlers[0]);
+  HAL_UART_IRQHandler(uart_handlers[UART1_INDEX]);
 }
 #endif
 
@@ -713,7 +1171,14 @@ void USART1_IRQHandler(void)
 void USART2_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(USART2_IRQn);
-  HAL_UART_IRQHandler(uart_handlers[1]);
+  if (uart_handlers[UART2_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[UART2_INDEX]);
+  }
+#if (defined(STM32G0xx) || defined(STM32U0xx)) && defined(LPUART2_BASE)
+  if (uart_handlers[LPUART2_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[LPUART2_INDEX]);
+  }
+#endif
 }
 #endif
 
@@ -727,49 +1192,48 @@ void USART3_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(USART3_IRQn);
 #if defined(STM32F091xC) || defined (STM32F098xx)
-  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART3)!= RESET)
-  {
-    HAL_UART_IRQHandler(uart_handlers[2]);
+  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART3) != RESET) {
+    HAL_UART_IRQHandler(uart_handlers[UART3_INDEX]);
   }
-  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART4)!= RESET)
-  {
-     HAL_UART_IRQHandler(uart_handlers[3]);
+  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART4) != RESET) {
+    HAL_UART_IRQHandler(uart_handlers[UART4_INDEX]);
   }
-  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART5)!= RESET)
-  {
-     HAL_UART_IRQHandler(uart_handlers[4]);
+  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART5) != RESET) {
+    HAL_UART_IRQHandler(uart_handlers[UART5_INDEX]);
   }
-  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART6)!= RESET)
-  {
-     HAL_UART_IRQHandler(uart_handlers[5]);
+  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART6) != RESET) {
+    HAL_UART_IRQHandler(uart_handlers[UART6_INDEX]);
   }
-  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART7)!= RESET)
-  {
-     HAL_UART_IRQHandler(uart_handlers[6]);
+  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART7) != RESET) {
+    HAL_UART_IRQHandler(uart_handlers[UART7_INDEX]);
   }
-  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART8)!= RESET)
-  {
-     HAL_UART_IRQHandler(uart_handlers[7]);
+  if (__HAL_GET_PENDING_IT(HAL_ITLINE_USART8) != RESET) {
+    HAL_UART_IRQHandler(uart_handlers[UART8_INDEX]);
   }
 #else
-  if(uart_handlers[2] != NULL) {
-    HAL_UART_IRQHandler(uart_handlers[2]);
+  if (uart_handlers[UART3_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[UART3_INDEX]);
   }
-#if defined(STM32F0xx)
-// USART3_4_IRQn
-  if(uart_handlers[3] != NULL) {
-    HAL_UART_IRQHandler(uart_handlers[3]);
+#if defined(STM32F0xx) || defined(STM32G0xx) || defined(STM32U0xx)
+  /* USART3_4_IRQn */
+  if (uart_handlers[UART4_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[UART4_INDEX]);
   }
-#if defined(STM32F030xC)
-  if(uart_handlers[4] != NULL) {
-    HAL_UART_IRQHandler(uart_handlers[4]);
+#if defined(STM32F030xC) || defined(STM32G0xx) && (defined(LPUART2_BASE) || defined(USART5_BASE))
+  if (uart_handlers[UART5_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[UART5_INDEX]);
   }
-  if(uart_handlers[5] != NULL) {
-    HAL_UART_IRQHandler(uart_handlers[5]);
+  if (uart_handlers[UART6_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[UART6_INDEX]);
   }
-#endif // STM32F030xC
-#endif // STM32F0xx
-#endif // STM32F091xC || STM32F098xx
+#endif /* STM32F030xC */
+#if (defined(STM32G0xx) || STM32U0xx) && defined(LPUART1_BASE)
+  if (uart_handlers[LPUART1_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[LPUART1_INDEX]);
+  }
+#endif /* (STM32G0xx || STM32U0xx) && LPUART1_BASE */
+#endif /* STM32F0xx || STM32G0xx || STM32U0xx */
+#endif /* STM32F091xC || STM32F098xx */
 }
 #endif
 
@@ -782,7 +1246,7 @@ void USART3_IRQHandler(void)
 void UART4_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(UART4_IRQn);
-  HAL_UART_IRQHandler(uart_handlers[3]);
+  HAL_UART_IRQHandler(uart_handlers[UART4_INDEX]);
 }
 #endif
 
@@ -796,12 +1260,34 @@ void UART4_IRQHandler(void)
 void USART4_5_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(USART4_IRQn);
-  if(uart_handlers[3] != NULL) {
-    HAL_UART_IRQHandler(uart_handlers[3]);
+  if (uart_handlers[UART4_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[UART4_INDEX]);
   }
-  if(uart_handlers[4] != NULL) {
-    HAL_UART_IRQHandler(uart_handlers[4]);
+  if (uart_handlers[UART5_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[UART5_INDEX]);
   }
+}
+#endif
+#endif
+
+/**
+  * @brief  USART 4 IRQ handler
+  * @param  None
+  * @retval None
+  */
+#if defined(STM32U0xx)
+#if defined(USART4_BASE)
+void USART4_IRQHandler(void)
+{
+  HAL_NVIC_ClearPendingIRQ(USART4_IRQn);
+  if (uart_handlers[UART4_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[UART4_INDEX]);
+  }
+#if defined(LPUART3_BASE)
+  if (uart_handlers[LPUART3_INDEX] != NULL) {
+    HAL_UART_IRQHandler(uart_handlers[LPUART3_INDEX]);
+  }
+#endif
 }
 #endif
 #endif
@@ -815,7 +1301,7 @@ void USART4_5_IRQHandler(void)
 void UART5_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(UART5_IRQn);
-  HAL_UART_IRQHandler(uart_handlers[4]);
+  HAL_UART_IRQHandler(uart_handlers[UART5_INDEX]);
 }
 #endif
 
@@ -824,11 +1310,24 @@ void UART5_IRQHandler(void)
   * @param  None
   * @retval None
   */
-#if defined(USART6_BASE) && !defined(STM32F0xx)
+#if defined(USART6_BASE) && !defined(STM32F0xx) && !defined(STM32G0xx)
 void USART6_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(USART6_IRQn);
-  HAL_UART_IRQHandler(uart_handlers[5]);
+  HAL_UART_IRQHandler(uart_handlers[UART6_INDEX]);
+}
+#endif
+
+/**
+  * @brief  LPUART 1 IRQ handler
+  * @param  None
+  * @retval None
+  */
+#if defined(LPUART1_BASE)
+void LPUART1_IRQHandler(void)
+{
+  HAL_NVIC_ClearPendingIRQ(LPUART1_IRQn);
+  HAL_UART_IRQHandler(uart_handlers[LPUART1_INDEX]);
 }
 #endif
 
@@ -841,7 +1340,7 @@ void USART6_IRQHandler(void)
 void UART7_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(UART7_IRQn);
-  HAL_UART_IRQHandler(uart_handlers[6]);
+  HAL_UART_IRQHandler(uart_handlers[UART7_INDEX]);
 }
 #endif
 
@@ -854,7 +1353,7 @@ void UART7_IRQHandler(void)
 void UART8_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(UART8_IRQn);
-  HAL_UART_IRQHandler(uart_handlers[7]);
+  HAL_UART_IRQHandler(uart_handlers[UART8_INDEX]);
 }
 #endif
 
@@ -867,7 +1366,7 @@ void UART8_IRQHandler(void)
 void UART9_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(UART9_IRQn);
-  HAL_UART_IRQHandler(uart_handlers[8]);
+  HAL_UART_IRQHandler(uart_handlers[UART9_INDEX]);
 }
 #endif
 
@@ -880,9 +1379,60 @@ void UART9_IRQHandler(void)
 void UART10_IRQHandler(void)
 {
   HAL_NVIC_ClearPendingIRQ(UART10_IRQn);
-  HAL_UART_IRQHandler(uart_handlers[9]);
+  HAL_UART_IRQHandler(uart_handlers[UART10_INDEX]);
 }
 #endif
+
+/**
+  * @brief  USART 10 IRQ handler
+  * @param  None
+  * @retval None
+  */
+#if defined(USART10_BASE)
+void USART10_IRQHandler(void)
+{
+  HAL_NVIC_ClearPendingIRQ(USART10_IRQn);
+  HAL_UART_IRQHandler(uart_handlers[UART10_INDEX]);
+}
+#endif
+
+/**
+  * @brief  USART 11 IRQ handler
+  * @param  None
+  * @retval None
+  */
+#if defined(USART11_BASE)
+void USART11_IRQHandler(void)
+{
+  HAL_NVIC_ClearPendingIRQ(USART11_IRQn);
+  HAL_UART_IRQHandler(uart_handlers[UART11_INDEX]);
+}
+#endif
+
+/**
+  * @brief  UART 12 IRQ handler
+  * @param  None
+  * @retval None
+  */
+#if defined(UART12_BASE)
+void UART12_IRQHandler(void)
+{
+  HAL_NVIC_ClearPendingIRQ(UART12_IRQn);
+  HAL_UART_IRQHandler(uart_handlers[UART12_INDEX]);
+}
+#endif
+
+/**
+  * @brief  HAL UART Call Back
+  * @param  UART handler
+  * @retval None
+  */
+void HAL_UARTEx_WakeupCallback(UART_HandleTypeDef *huart)
+{
+  serial_t *obj = get_serial_obj(huart);
+  HAL_UART_Receive_IT(huart,  &(obj->recv), 1);
+}
+#endif /* HAL_UART_MODULE_ENABLED  && !HAL_UART_MODULE_ONLY */
 
 #ifdef __cplusplus
 }

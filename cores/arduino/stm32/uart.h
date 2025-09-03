@@ -1,9 +1,7 @@
 /**
   ******************************************************************************
   * @file    uart.h
-  * @author  WI6LABS
-  * @version V1.0.0
-  * @date    01-August-2016
+  * @author  WI6LABS, fpistm
   * @brief   Header for uart module
   ******************************************************************************
   * @attention
@@ -40,173 +38,76 @@
 #define __UART_H
 
 /* Includes ------------------------------------------------------------------*/
+#include <stdbool.h>
 #include "stm32_def.h"
-#include "variant.h"
+#include "PinNames.h"
 
 #ifdef __cplusplus
- extern "C" {
+extern "C" {
 #endif
 
-#if !defined(NO_HWSERIAL)
-#if defined(ALL_HWSERIAL) || defined(FIRST_THIRD_HWSERIAL)
-#define ENABLE_HWSERIAL1
-#define ENABLE_HWSERIAL2
-#define ENABLE_HWSERIAL3
-#if !defined(FIRST_THIRD_HWSERIAL)
-#define ENABLE_HWSERIAL4
-#define ENABLE_HWSERIAL5
-#define ENABLE_HWSERIAL6
-#define ENABLE_HWSERIAL7
-#define ENABLE_HWSERIAL8
-#define ENABLE_HWSERIAL9
-#define ENABLE_HWSERIAL10
-#endif // FIRST_THIRD_HWSERIAL
-#endif // ALL_HWSERIAL || FIRST_THIRD_HWSERIAL
-#ifdef SERIAL_UART_INSTANCE
-#if SERIAL_UART_INSTANCE == 1
-#define ENABLE_HWSERIAL1
-#if !defined(Serial)
-#define Serial Serial1
-#define serialEvent serialEvent1
-#endif
-#elif SERIAL_UART_INSTANCE == 2
-#define ENABLE_HWSERIAL2
-#if !defined(Serial)
-#define Serial Serial2
-#define serialEvent serialEvent2
-#endif
-#elif SERIAL_UART_INSTANCE == 3
-#define ENABLE_HWSERIAL3
-#if !defined(Serial)
-#define Serial Serial3
-#define serialEvent serialEvent3
-#endif
-#elif SERIAL_UART_INSTANCE == 4
-#define ENABLE_HWSERIAL4
-#if !defined(Serial)
-#define Serial Serial4
-#define serialEvent serialEvent4
-#endif
-#elif SERIAL_UART_INSTANCE == 5
-#define ENABLE_HWSERIAL5
-#if !defined(Serial)
-#define Serial Serial5
-#define serialEvent serialEvent5
-#endif
-#elif SERIAL_UART_INSTANCE == 6
-#define ENABLE_HWSERIAL6
-#if !defined(Serial)
-#define Serial Serial6
-#define serialEvent serialEvent6
-#endif
-#elif SERIAL_UART_INSTANCE == 7
-#define ENABLE_HWSERIAL7
-#if !defined(Serial)
-#define Serial Serial7
-#define serialEvent serialEvent7
-#endif
-#elif SERIAL_UART_INSTANCE == 8
-#define ENABLE_HWSERIAL8
-#if !defined(Serial)
-#define Serial Serial8
-#define serialEvent serialEvent8
-#endif
-#elif SERIAL_UART_INSTANCE == 9
-#define ENABLE_HWSERIAL9
-#if !defined(Serial)
-#define Serial Serial9
-#define serialEvent serialEvent9
-#endif
-#elif SERIAL_UART_INSTANCE == 10
-#define ENABLE_HWSERIAL10
-#if !defined(Serial)
-#define Serial Serial10
-#define serialEvent serialEvent10
-#endif
-#endif // SERIAL_UART_INSTANCE == x
+#if !defined(HAL_UART_MODULE_ENABLED) || defined(HAL_UART_MODULE_ONLY)
+#define serial_t void*
 #else
-#if !defined(Serial)
-#warning "No generic 'Serial' defined!"
-#endif
-#endif // SERIAL_UART_INSTANCE
-#endif // NO_HWSERIAL
 
-#if defined(ENABLE_HWSERIAL1)
-#if defined(USART1_BASE)
-#define HAVE_HWSERIAL1
+#ifndef UART_IRQ_PRIO
+#define UART_IRQ_PRIO       1
 #endif
-#endif
-#if defined(ENABLE_HWSERIAL2)
-#if defined(USART2_BASE)
-#define HAVE_HWSERIAL2
-#endif
-#endif
-#if defined(ENABLE_HWSERIAL3)
-#if defined(USART3_BASE)
-#define HAVE_HWSERIAL3
-#endif
-#endif
-#if defined(ENABLE_HWSERIAL4)
-#if defined(USART4_BASE) || defined(UART4_BASE)
-#define HAVE_HWSERIAL4
-#endif
-#endif
-#if defined(ENABLE_HWSERIAL5)
-#if defined(USART5_BASE) || defined(UART5_BASE)
-#define HAVE_HWSERIAL5
-#endif
-#endif
-#if defined(ENABLE_HWSERIAL6)
-#if defined(USART6_BASE)
-#define HAVE_HWSERIAL6
-#endif
-#endif
-#if defined(ENABLE_HWSERIAL7)
-#if defined(USART7_BASE) || defined(UART7_BASE)
-#define HAVE_HWSERIAL7
-#endif
-#endif
-#if defined(ENABLE_HWSERIAL8)
-#if defined(USART8_BASE) || defined(UART8_BASE)
-#define HAVE_HWSERIAL8
-#endif
-#endif
-#if defined(ENABLE_HWSERIAL9)
-#if defined(UART9_BASE)
-#define HAVE_HWSERIAL9
-#endif
-#endif
-#if defined(ENABLE_HWSERIAL10)
-#if defined(UART10_BASE)
-#define HAVE_HWSERIAL10
-#endif
+#ifndef UART_IRQ_SUBPRIO
+#define UART_IRQ_SUBPRIO    0
 #endif
 
 /* Exported types ------------------------------------------------------------*/
 typedef struct serial_s serial_t;
 
 struct serial_s {
+  /*  The 1st 2 members USART_TypeDef *uart
+   *  and UART_HandleTypeDef handle should
+   *  be kept as the first members of this struct
+   *  to have get_serial_obj() function work as expected
+   */
   USART_TypeDef *uart;
   UART_HandleTypeDef handle;
-  uint8_t index;
-  uint8_t recv;
-  uint32_t baudrate;
-  uint32_t databits;
-  uint32_t stopbits;
-  uint32_t parity;
+  void (*rx_callback)(serial_t *);
+  int (*tx_callback)(serial_t *);
   PinName pin_tx;
   PinName pin_rx;
+  PinName pin_rts;
+  PinName pin_cts;
   IRQn_Type irq;
+  uint8_t index;
+  uint8_t recv;
   uint8_t *rx_buff;
-  volatile uint16_t rx_head;
-  uint16_t rx_tail;
   uint8_t *tx_buff;
+  uint16_t rx_tail;
   uint16_t tx_head;
+  volatile uint16_t rx_head;
   volatile uint16_t tx_tail;
+  size_t tx_size;
 };
 
 /* Exported constants --------------------------------------------------------*/
+#ifndef TX_TIMEOUT
 #define TX_TIMEOUT  1000
+#endif
+
+#if !defined(RCC_USART1CLKSOURCE_HSI)
+/* Some series like C0 have 2 derivated clock from HSI: HSIKER (for peripherals)
+ * and HSISYS (for system clock). But each have a dedicated prescaler.
+ * To avoid changing Arduino implementation,
+ * remap RCC_USART1CLKSOURCE_HSI to RCC_USART1CLKSOURCE_HSIKER
+ */
+#define RCC_USART1CLKSOURCE_HSI RCC_USART1CLKSOURCE_HSIKER
+#endif
+
+#if defined(USART2_BASE) && !defined(USART2_IRQn)
+#if defined(STM32G0xx) || defined(STM32U0xx)
+#if defined(LPUART2_BASE)
+#define USART2_IRQn USART2_LPUART2_IRQn
+#define USART2_IRQHandler USART2_LPUART2_IRQHandler
+#endif
+#endif /* STM32G0xx */
+#endif
 
 #if defined(USART3_BASE) && !defined(USART3_IRQn)
 #if defined(STM32F0xx)
@@ -219,76 +120,159 @@ struct serial_s {
 #else
 #define USART3_IRQn USART3_4_IRQn
 #define USART3_IRQHandler USART3_4_IRQHandler
-
-#endif // STM32F091xC || STM32F098xx
-#endif // STM32F0xx
+#endif /* STM32F091xC || STM32F098xx */
+#elif defined(STM32G0xx) || defined(STM32C0xx)
+#if defined(LPUART2_BASE)
+#define USART3_IRQn USART3_4_5_6_LPUART1_IRQn
+#define USART3_IRQHandler USART3_4_5_6_LPUART1_IRQHandler
+#elif defined(LPUART1_BASE)
+#define USART3_IRQn USART3_4_LPUART1_IRQn
+#define USART3_IRQHandler USART3_4_LPUART1_IRQHandler
+#elif defined(USART5_BASE)
+#define USART3_IRQn USART3_4_5_6_IRQn
+#define USART3_IRQHandler USART3_4_5_6_IRQHandler
+#else
+#define USART3_IRQn USART3_4_IRQn
+#define USART3_IRQHandler USART3_4_IRQHandler
+#endif
+#elif defined(STM32U0xx)
+#define USART3_IRQn USART3_LPUART1_IRQn
+#define USART3_IRQHandler USART3_LPUART1_IRQHandler
+#endif /* STM32F0xx */
 #endif
 
 #if defined(USART4_BASE) && !defined(USART4_IRQn)
 #if defined(STM32F0xx)
-// IRQHandler is mapped on USART3_IRQHandler for STM32F0xx
+/* IRQHandler is mapped on USART3_IRQHandler for STM32F0xx */
 #if defined(STM32F091xC) || defined (STM32F098xx)
 #define USART4_IRQn USART3_8_IRQn
 #elif defined(STM32F030xC)
 #define USART4_IRQn USART3_6_IRQn
 #else
 #define USART4_IRQn USART3_4_IRQn
-#endif // STM32F091xC || STM32F098xx
+#endif /* STM32F091xC || STM32F098xx */
 #elif defined(STM32L0xx)
 #define USART4_IRQn USART4_5_IRQn
-#endif // STM32F0xx
+#elif defined(STM32G0xx) || defined(STM32C0xx)
+#if defined(LPUART2_BASE)
+#define USART4_IRQn USART3_4_5_6_LPUART1_IRQn
+#elif defined(LPUART1_BASE)
+#define USART4_IRQn USART3_4_LPUART1_IRQn
+#elif defined(USART5_BASE)
+#define USART4_IRQn USART3_4_5_6_IRQn
+#else
+#define USART4_IRQn USART3_4_IRQn
+#endif
+#elif defined(STM32U0xx)
+#if defined(LPUART3_BASE)
+#define USART4_IRQn USART4_LPUART3_IRQn
+#define USART4_IRQHandler USART4_LPUART3_IRQHandler
+#endif /* LPUART3_BASE */
+#endif /* STM32G0xx */
 #endif
 
 #if defined(USART5_BASE) && !defined(USART5_IRQn)
 #if defined(STM32F0xx)
-// IRQHandler is mapped on USART3_IRQHandler for STM32F0xx
+/* IRQHandler is mapped on USART3_IRQHandler for STM32F0xx */
 #if defined(STM32F091xC) || defined (STM32F098xx)
 #define USART5_IRQn USART3_8_IRQn
 #elif defined(STM32F030xC)
 #define USART5_IRQn USART3_6_IRQn
-#endif // STM32F091xC || STM32F098xx
+#endif /* STM32F091xC || STM32F098xx */
+#elif defined(STM32G0xx)
+#if defined(LPUART2_BASE)
+#define USART5_IRQn USART3_4_5_6_LPUART1_IRQn
+#elif defined(USART5_BASE)
+#define USART5_IRQn USART3_4_5_6_IRQn
+#endif
 #elif defined(STM32L0xx)
 #define USART5_IRQn USART4_5_IRQn
-#endif // STM32F0xx
+#endif /* STM32F0xx */
 #endif
 
-#if defined (STM32F0xx)
-// IRQHandler is mapped on USART3_IRQHandler for STM32F0xx
+/* IRQHandler is mapped on USART3_IRQHandler for STM32F0xx */
 #if defined(USART6_BASE) && !defined(USART6_IRQn)
+#if defined (STM32F0xx)
 #if defined(STM32F091xC) || defined (STM32F098xx)
 #define USART6_IRQn USART3_8_IRQn
 #elif defined(STM32F030xC)
 #define USART6_IRQn USART3_6_IRQn
-#endif // STM32F091xC || STM32F098xx
+#endif /* STM32F091xC || STM32F098xx */
+#elif defined(STM32G0xx)
+#if defined(LPUART2_BASE)
+#define USART6_IRQn USART3_4_5_6_LPUART1_IRQn
+#elif defined(USART5_BASE)
+#define USART6_IRQn USART3_4_5_6_IRQn
+#endif
+#endif /* STM32F0xx */
 #endif
 
 #if defined(USART7_BASE) && !defined(USART7_IRQn)
+#if defined (STM32F0xx)
 #if defined(STM32F091xC) || defined (STM32F098xx)
 #define USART7_IRQn USART3_8_IRQn
-#endif // STM32F091xC || STM32F098xx
+#endif /* STM32F091xC || STM32F098xx */
+#endif /* STM32F0xx */
 #endif
 
 #if defined(USART8_BASE) && !defined(USART8_IRQn)
+#if defined (STM32F0xx)
 #if defined(STM32F091xC) || defined (STM32F098xx)
 #define USART8_IRQn USART3_8_IRQn
-#endif // STM32F091xC || STM32F098xx
+#endif /* STM32F091xC || STM32F098xx */
+#endif /* STM32F0xx */
 #endif
-#endif // STM32F0xx
+
+#if defined(LPUART1_BASE) && !defined(LPUART1_IRQn)
+#if defined(STM32G0xx)
+#if defined(LPUART2_BASE)
+#define LPUART1_IRQn USART3_4_5_6_LPUART1_IRQn
+#elif defined(USART3_BASE)
+#define LPUART1_IRQn USART3_4_LPUART1_IRQn
+#endif
+#endif /* STM32G0xx */
+#if defined(STM32U0xx)
+#define LPUART1_IRQn USART3_LPUART1_IRQn
+#endif /* STM32U0xx */
+#endif
+
+#if defined(LPUART2_BASE) && !defined(LPUART2_IRQn)
+#if defined(STM32G0xx)
+#if defined(LPUART2_BASE)
+#define LPUART2_IRQn USART2_LPUART2_IRQn
+#endif
+#endif /* STM32G0xx */
+#if defined(STM32U0xx)
+#define LPUART2_IRQn USART2_LPUART2_IRQn
+#endif /* STM32U0xx */
+#endif
+
+#if defined(LPUART3_BASE) && !defined(LPUART3_IRQn)
+#if defined(STM32U0xx)
+#define LPUART3_IRQn USART4_LPUART3_IRQn
+#endif /* STM32U0xx */
+#endif
 
 /* Exported macro ------------------------------------------------------------*/
 /* Exported functions ------------------------------------------------------- */
-void uart_init(serial_t *obj);
+bool uart_init(serial_t *obj, uint32_t baudrate, uint32_t databits, uint32_t parity, uint32_t stopbits, bool rx_invert, bool tx_invert, bool data_invert);
 void uart_deinit(serial_t *obj);
-size_t uart_write(serial_t *obj, uint8_t data, uint16_t size);
-int uart_getc(serial_t *obj, unsigned char* c);
-void uart_attach_rx_callback(serial_t *obj, void (*callback)(serial_t*));
-void uart_attach_tx_callback(serial_t *obj, int (*callback)(serial_t*));
+#if defined(HAL_PWR_MODULE_ENABLED) && (defined(UART_IT_WUF) || defined(LPUART1_BASE))
+void uart_config_lowpower(serial_t *obj);
+#endif
+int uart_getc(serial_t *obj, unsigned char *c);
+void uart_attach_rx_callback(serial_t *obj, void (*callback)(serial_t *));
+void uart_attach_tx_callback(serial_t *obj, int (*callback)(serial_t *), size_t size);
 
 uint8_t serial_tx_active(serial_t *obj);
 uint8_t serial_rx_active(serial_t *obj);
 
+void uart_enable_tx(serial_t *obj);
+void uart_enable_rx(serial_t *obj);
+
 size_t uart_debug_write(uint8_t *data, uint32_t size);
 
+#endif /* HAL_UART_MODULE_ENABLED  && !HAL_UART_MODULE_ONLY */
 #ifdef __cplusplus
 }
 #endif

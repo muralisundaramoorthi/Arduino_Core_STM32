@@ -154,7 +154,7 @@ class HardwareSerial : public Stream {
     {
       return _ready;
     }
-  bool dtr(void) { return true; }
+    bool dtr(void) { return true; }
 
     void setRx(uint32_t _rx);
     void setTx(uint32_t _tx);

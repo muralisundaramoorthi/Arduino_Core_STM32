@@ -1,6 +1,5 @@
 /*
   Copyright (c) 2011 Arduino.  All right reserved.
-  Copyright (c) 2019 MCCI Corporation. All rights reserved.
 
   This library is free software; you can redistribute it and/or
   modify it under the terms of the GNU Lesser General Public
@@ -23,22 +22,22 @@
 extern "C" {
 #endif
 
-uint32_t millis( void )
+uint32_t millis(void)
 {
-  // todo: ensure no interrupts
-  return GetCurrentMilli() ;
+  // ToDo: ensure no interrupts
+  return getCurrentMillis();
 }
 
 // Interrupt-compatible version of micros
-uint32_t micros( void )
+uint32_t micros(void)
 {
- return GetCurrentMicro();
+  return getCurrentMicros();
 }
 
-void delay( uint32_t ms )
+void delay(uint32_t ms)
 {
   if (ms == 0)
-      return;
+    return;
   uint32_t startVAL = SysTick->VAL;
   uint32_t start = GetCurrentMilli();
   uint32_t minVAL = (SysTick->LOAD + 1) / 1000;

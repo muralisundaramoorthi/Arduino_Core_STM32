@@ -1,11 +1,7 @@
 /**
   ******************************************************************************
-  * @file    digital_io.c
-  * @author  WI6LABS
-  * @version V1.0.0
-  * @date    01-August-2016
-  * @brief   Provide an interface to configure hw ios
-  *
+  * @file    digital_io.h
+  * @brief   Header for digital_io module
   ******************************************************************************
   * @attention
   *
@@ -35,37 +31,22 @@
   *
   ******************************************************************************
   */
-#include "digital_io.h"
-#include "stm32_def.h"
-#include "hw_config.h"
-#include "PinAF_STM32F1.h"
+
+/* Define to prevent recursive inclusion -------------------------------------*/
+#ifndef __DIGITAL_IO_H
+#define __DIGITAL_IO_H
+
+/* Includes ------------------------------------------------------------------*/
+#include "wiring_constants.h"
+#include "PinNames.h"
+#include "pinmap.h"
+#include "stm32yyxx_ll_gpio.h"
 
 #ifdef __cplusplus
- extern "C" {
+extern "C" {
 #endif
 
-/**
-  * @brief  This function initialize the IO
-  * @param  port : one of the gpio port
-  * @param  pin : one of the gpio pin
-  * @param  mode : one of the gpio mode (cf hal_gpio.h)
-  * @param  pull : one of the pullup/down mode (cf hal_gpio.h)
-  * @retval None
-  */
-void digital_io_init(PinName pin, uint32_t mode, uint32_t pull)
-{
-  GPIO_InitTypeDef GPIO_InitStructure;
-  GPIO_TypeDef *port = set_GPIO_Port_Clock(STM_PORT(pin));
-  GPIO_InitStructure.Pin = STM_GPIO_PIN(pin);
-  GPIO_InitStructure.Speed = GPIO_SPEED_FREQ_HIGH;
-  GPIO_InitStructure.Mode = mode;
-  GPIO_InitStructure.Pull = pull;
-#ifdef STM32F1xx
-  pinF1_DisconnectDebug(pin);
-#endif /* STM32F1xx */
-  HAL_GPIO_Init(port, &GPIO_InitStructure);
-}
-
+/* Exported functions ------------------------------------------------------- */
 /**
   * @brief  This function set a value to an IO
   * @param  port : one of the gpio port
@@ -73,29 +54,75 @@ void digital_io_init(PinName pin, uint32_t mode, uint32_t pull)
   * @param  val : 0 to set to low, any other value to set to high
   * @retval None
   */
-void digital_io_write(GPIO_TypeDef  *port, uint32_t pin, uint32_t val)
+static inline void digital_io_write(GPIO_TypeDef *port, uint32_t pin, uint32_t val)
 {
-  if(val) {
-    HAL_GPIO_WritePin(port, pin, GPIO_PIN_SET);
+  if (val) {
+    LL_GPIO_SetOutputPin(port, pin);
   } else {
-    HAL_GPIO_WritePin(port, pin, GPIO_PIN_RESET);
+    LL_GPIO_ResetOutputPin(port, pin);
   }
 }
 
-
 /**
-  * @brief  This function set a value to an IO
+  * @brief  This function read the value of an IO
   * @param  port : one of the gpio port
   * @param  pin : one of the gpio pin
   * @retval The pin state (LOW or HIGH)
   */
-uint32_t digital_io_read(GPIO_TypeDef  *port, uint32_t pin)
+static inline uint32_t digital_io_read(GPIO_TypeDef *port, uint32_t pin)
 {
-  return (uint32_t)HAL_GPIO_ReadPin(port, pin);
+  return LL_GPIO_IsInputPinSet(port, pin);
+}
+
+/**
+  * @brief  This function toggle value of an IO
+  * @param  port : one of the gpio port
+  * @param  pin : one of the gpio pin
+  * @retval None
+  */
+static inline void digital_io_toggle(GPIO_TypeDef *port, uint32_t pin)
+{
+  LL_GPIO_TogglePin(port, pin);
+}
+
+/**
+  * @brief  This function set a value to an IO
+  * @param  pn : Pin name
+  * @param  val : 0 to set to low, any other value to set to high
+  * @retval None
+  */
+static inline void digitalWriteFast(PinName pn, uint32_t ulVal)
+{
+  digital_io_write(get_GPIO_Port(STM_PORT(pn)), STM_LL_GPIO_PIN(pn), ulVal);
+}
+
+/**
+  * @brief  This function read the value of an IO
+  * @param  pn : Pin name
+  * @retval The pin state (LOW or HIGH)
+  */
+static inline int digitalReadFast(PinName pn)
+{
+  uint8_t level = 0;
+  level = digital_io_read(get_GPIO_Port(STM_PORT(pn)), STM_LL_GPIO_PIN(pn));
+  return (level) ? HIGH : LOW;
+}
+
+/**
+  * @brief  This function toggle value of an IO
+  * @param  port : one of the gpio port
+  * @param  pin : one of the gpio pin
+  * @retval None
+  */
+static inline void digitalToggleFast(PinName pn)
+{
+  digital_io_toggle(get_GPIO_Port(STM_PORT(pn)), STM_LL_GPIO_PIN(pn));
 }
 
 #ifdef __cplusplus
 }
 #endif
+
+#endif /* __DIGITAL_IO_H */
 
 /************************ (C) COPYRIGHT STMicroelectronics *****END OF FILE****/

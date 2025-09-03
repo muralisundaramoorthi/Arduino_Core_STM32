@@ -1,7 +1,6 @@
 /*
   Copyright (c) 2011 Arduino.  All right reserved.
   Copyright (c) 2013 by Paul Stoffregen <paul@pjrc.com> (delayMicroseconds)
-  Copyright (c) 2018-2019 MCCI Corporation (correct delayMicroseconds)
 
   This library is free software; you can redistribute it and/or
   modify it under the terms of the GNU Lesser General Public
@@ -22,6 +21,8 @@
 #define _WIRING_TIME_H_
 
 #include "clock.h"
+#include "dwt.h"
+#include <sys/time.h> // for struct timeval
 
 #ifdef __cplusplus
 extern "C" {
@@ -33,7 +34,7 @@ extern "C" {
  *
  * \return Number of milliseconds since the program started (uint32_t)
  */
-extern uint32_t millis( void ) ;
+extern uint32_t millis(void) ;
 
 /**
  * \brief Returns the number of microseconds since the Arduino board began running the current program.
@@ -45,31 +46,30 @@ extern uint32_t millis( void ) ;
  *
  * \note There are 1,000 microseconds in a millisecond and 1,000,000 microseconds in a second.
  */
-extern uint32_t micros( void ) ;
+extern uint32_t micros(void) ;
 
 /**
- * \brief Pauses the program for the amount of time (in miliseconds) specified as parameter.
+ * \brief Pauses the program for the amount of time (in milliseconds) specified as parameter.
  * (There are 1000 milliseconds in a second.)
  *
- * \param dwMs the number of milliseconds to pause (uint32_t)
+ * \param ms the number of milliseconds to pause (uint32_t)
  */
-extern void delay( uint32_t dwMs ) ;
+extern void delay(uint32_t ms) ;
 
 /**
  * \brief Pauses the program for the amount of time (in microseconds) specified as parameter.
  *
- * \param dwUs the number of microseconds to pause (uint32_t)
- *
- * \note This implementation does not call GetMicroseconds(), thereby avoiding
- * time- and power-wasting multiplies at each step of the delay. It also avoids
- * unnecesary register reads. Instead it does one multiply/divide to convert
- * us to ticks, based on the current clock setting, and waits until that many
- * ticks are observed.
- * See https://github.com/mcci-catena/Arduino_Core_STM32/issues/8 for more.
+ * \param us the number of microseconds to pause (uint32_t)
  */
 static inline void delayMicroseconds(uint32_t) __attribute__((always_inline, unused));
-static inline void delayMicroseconds(uint32_t usec)
+static inline void delayMicroseconds(uint32_t us)
 {
+#if defined(DWT_BASE) && !defined(DWT_DELAY_DISABLED)
+  int32_t start  = dwt_getCycles();
+  int32_t cycles = us * (SystemCoreClock / 1000000);
+
+  while ((int32_t)dwt_getCycles() - start < cycles);
+#else
   // if the delay is huge, just delay by milliseconds. Assume
   // that the compiler will optimize this out for small constant
   // delays, and that it will optimize away the other branch.
@@ -117,6 +117,28 @@ static inline void delayMicroseconds(uint32_t usec)
       dt += lastVal - val;
     }
   }
+#endif
+}
+
+/**
+ * \brief gives the number of seconds and microseconds since the Epoch
+ *
+ *        based on millisecond since last power on.
+ *
+ * \note  The function is declared as weak  to be overwritten  in case of other
+ *        implementations in user file (using RTC values for example).
+ *
+ * \param tv argument is a struct timeval
+ * \param tz argument is a struct timezone (unused)
+ *
+ * \return 0
+ */
+int __attribute__((weak)) _gettimeofday(struct timeval *tv, void *tz)
+{
+  (void)tz;
+  tv->tv_sec = getCurrentMillis() / 1000;
+  tv->tv_usec = getCurrentMicros() - (tv->tv_sec * 1000000);  // get remaining microseconds
+  return 0;
 }
 
 #ifdef __cplusplus
