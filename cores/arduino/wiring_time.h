@@ -21,7 +21,7 @@
 #define _WIRING_TIME_H_
 
 #include "clock.h"
-#include "dwt.h"
+// #include "dwt.h"
 #include <sys/time.h> // for struct timeval
 
 #ifdef __cplusplus
@@ -62,7 +62,7 @@ extern void delay(uint32_t ms) ;
  * \param us the number of microseconds to pause (uint32_t)
  */
 static inline void delayMicroseconds(uint32_t) __attribute__((always_inline, unused));
-static inline void delayMicroseconds(uint32_t us)
+static inline void delayMicroseconds(uint32_t usec)
 {
 #if defined(DWT_BASE) && !defined(DWT_DELAY_DISABLED)
   int32_t start  = dwt_getCycles();

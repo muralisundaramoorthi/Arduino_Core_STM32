@@ -1,14 +1,3 @@
-/*
- * Copyright (c) 2010 by Cristian Maglie <c.maglie@arduino.cc>
- * Copyright (c) 2014 by Paul Stoffregen <paul@pjrc.com> (Transaction API)
- * SPI Master library for arduino.
- *
- * This file is free software; you can redistribute it and/or modify
- * it under the terms of either the GNU General Public License version 2
- * or the GNU Lesser General Public License version 2.1, both as
- * published by the Free Software Foundation.
- */
-
 #ifndef _SPI_H_INCLUDED
 #define _SPI_H_INCLUDED
 
@@ -33,12 +22,6 @@
 #define SPI_CLOCK_DIV32	 32
 #define SPI_CLOCK_DIV64	 64
 #define SPI_CLOCK_DIV128 128
-
-// SPI mode parameters for SPISettings
-#define SPI_MODE0 0x00
-#define SPI_MODE1 0x01
-#define SPI_MODE2 0x02
-#define SPI_MODE3 0x03
 
 // Transfer mode
 enum SPITransferMode {
@@ -97,7 +80,7 @@ class SPISettings {
     int16_t pinCS;      //CS pin associated to the configuration
     uint32_t clk;       //specifies the spi bus maximum clock speed
     BitOrder bOrder;    //bit order (MSBFirst or LSBFirst)
-    spi_mode_e dMode;   //one of the data mode
+    SPIMode dMode;      //one of the data mode
                         //Mode          Clock Polarity (CPOL)   Clock Phase (CPHA)
                         //SPI_MODE0             0                     0
                         //SPI_MODE1             0                     1
@@ -200,7 +183,6 @@ class SPIClass {
 
     // spi instance
     spi_t         _spi;
-
 
     typedef enum{
       GET_IDX = 0,

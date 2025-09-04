@@ -28,6 +28,7 @@
 
 #include "Stream.h"
 #include "uart.h"
+#include "variant.h"
 
 // Define constants and variables for buffering incoming serial data.  We're
 // using a ring buffer (I think), in which head is the index of the location
@@ -118,7 +119,8 @@ class HardwareSerial : public Stream {
     HardwareSerial(void *peripheral, HalfDuplexMode_t halfDuplex = HALF_DUPLEX_DISABLED);
     HardwareSerial(uint32_t _rxtx);
     HardwareSerial(PinName _rxtx);
-    void begin() { begin(_serial.baudrate, _config); }
+    // void begin() { begin(_serial.baudrate, _config); }
+    void begin() { begin(9600, _config); }
     void begin(unsigned long baud)
     {
       begin(baud, SERIAL_8N1);
@@ -198,7 +200,7 @@ class HardwareSerial : public Stream {
   private:
     bool _ready;
     bool _rx_enabled;
-    uint8_t _config;
+    // uint8_t _config;
     unsigned long _baud;
     void init(PinName _rx, PinName _tx, PinName _rts = NC, PinName _cts = NC);
     void configForLowPower(void);

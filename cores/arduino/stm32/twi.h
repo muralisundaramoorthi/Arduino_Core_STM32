@@ -41,6 +41,7 @@
 #define __TWI_H__
 
 /* Includes ------------------------------------------------------------------*/
+// #include "stm32l0xx_hal.h"
 #include "stm32_def.h"
 #include "PeripheralPins.h"
 

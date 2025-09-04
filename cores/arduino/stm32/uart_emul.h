@@ -40,8 +40,19 @@
 #define __UART_EMUL_H
 
 /* Includes ------------------------------------------------------------------*/
+// #include "stm32l0xx_hal.h"
 #include "stm32_def.h"
 #include "timer.h"
+
+// --------------------------------------------------------------------
+// Missing from STM32L0 core: stub definition of stimer_t
+// --------------------------------------------------------------------
+#ifndef _STIMER_T_DEFINED
+#define _STIMER_T_DEFINED
+typedef struct {
+    uint32_t dummy;
+} stimer_t;
+#endif
 
 #ifdef __cplusplus
  extern "C" {

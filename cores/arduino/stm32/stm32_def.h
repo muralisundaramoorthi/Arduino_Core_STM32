@@ -49,6 +49,7 @@
 #include "stm32f7xx_hal.h"
 #elif defined(STM32L0xx)
 #include "stm32l0xx.h"
+#include "stm32l0xx_hal.h"
 #elif defined(STM32L1xx)
 #include "stm32l1xx.h"
 #elif defined(STM32L4xx)
@@ -126,8 +127,10 @@ void _Error_Handler(const char *, int);
 
 #define Error_Handler() _Error_Handler(__FILE__, __LINE__)
 
+#endif /* NDEBUG */
+
 #ifdef __cplusplus
 } // extern "C"
 #endif // __cplusplus
 
-#endif //_STM32_DEF_
+#endif /* _STM32_DEF_ */

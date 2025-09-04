@@ -14,6 +14,7 @@
 #define __SPI_COM_H
 
 /* Includes ------------------------------------------------------------------*/
+// #include "stm32l0xx_hal.h"
 #include "stm32_def.h"
 #include "PeripheralPins.h"
 
