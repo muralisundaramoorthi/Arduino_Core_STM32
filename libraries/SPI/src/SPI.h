@@ -23,6 +23,20 @@
 #define SPI_CLOCK_DIV64	 64
 #define SPI_CLOCK_DIV128 128
 
+// Map Arduino SPI_MODE_0..3 to STM32's SPI_MODE0..3
+#ifndef SPI_MODE_0
+#  define SPI_MODE_0 SPI_MODE0
+#endif
+#ifndef SPI_MODE_1
+#  define SPI_MODE_1 SPI_MODE1
+#endif
+#ifndef SPI_MODE_2
+#  define SPI_MODE_2 SPI_MODE2
+#endif
+#ifndef SPI_MODE_3
+#  define SPI_MODE_3 SPI_MODE3
+#endif
+
 // Transfer mode
 enum SPITransferMode {
   SPI_CONTINUE, /* Transfer not finished: CS pin kept active */
