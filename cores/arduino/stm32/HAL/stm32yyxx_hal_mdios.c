@@ -1,29 +1,12 @@
-#include "stm32_def_build.h"
+/* HAL raised several warnings, ignore them */
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-parameter"
 
-#ifdef STM32F0xx
-// none
-#endif
-#ifdef STM32F1xx
-// none
-#endif
-#ifdef STM32F2xx
-// none
-#endif
-#ifdef STM32F3xx
-// none
-#endif
-#ifdef STM32F4xx
-// none
-#endif
 #ifdef STM32F7xx
-#include "stm32f7xx_hal_mdios.c"
+  #include "stm32f7xx_hal_mdios.c"
+#elif STM32H7xx
+  #include "stm32h7xx_hal_mdios.c"
+#elif STM32MP1xx
+  #include "stm32mp1xx_hal_mdios.c"
 #endif
-#ifdef STM32L0xx
-// none
-#endif
-#ifdef STM32L1xx
-// none
-#endif
-#ifdef STM32L4xx
-// none
-#endif
+#pragma GCC diagnostic pop
