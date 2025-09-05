@@ -74,10 +74,10 @@
      in Sram else user remap will be done by default in Flash. */
 /* #define VECT_TAB_SRAM */
 
-#ifndef VECT_TAB_OFFSET
-#define VECT_TAB_OFFSET         0x00000000U     /*!< Vector Table base offset field.
-                                                     This value must be a multiple of 0x100. */
-#endif
+// #ifndef VECT_TAB_OFFSET
+// #define VECT_TAB_OFFSET         0x00000000U     /*!< Vector Table base offset field.
+//                                                      This value must be a multiple of 0x100. */
+// #endif
 
 #ifndef VECT_TAB_BASE_ADDRESS
 #if defined(VECT_TAB_SRAM)
@@ -142,7 +142,8 @@
   */
 void SystemInit (void)
 {
-      
+  extern void *_HAL_g_pfnVectors;
+
 /*!< Set MSION bit */
   RCC->CR |= 0x00000100U;
 
@@ -171,8 +172,8 @@ void SystemInit (void)
   RCC->CICR = 0x000000BFU;
 #endif
   
-  /* Configure the Vector Table location add offset address ------------------*/
-  SCB->VTOR = VECT_TAB_BASE_ADDRESS | VECT_TAB_OFFSET;
+  /* Configure the Vector Table location -- this should already be done, but belt-and-suspenders */
+  SCB->VTOR = (uint32_t) &_HAL_g_pfnVectors;
 }
 
 /**
